@@ -87,7 +87,7 @@ export async function setup(ctx) {
           vec3 q = seed.xyz*box + vec3(time*0.6, sin(time*0.3+seed.w*6.0)*0.6, time*0.25) + vec3(sin(time*0.7+seed.w*31.0), 0.0, cos(time*0.5+seed.w*17.0))*0.8;
           p = camPosU + mod(q - camPosU + box*0.5, box) - box*0.5;
           float fwd = pow(max(dot(normalize(p - camPosU), sunDirU), 0.0), 5.0);
-          vA = (0.35*fwd) * (0.4 + 0.6*seed.w) * dustAmt;
+          vA = (0.18*fwd) * (0.4 + 0.6*seed.w) * dustAmt;
           vCol = vec3(1.0,0.85,0.6)*2.0; size = 0.012 + 0.02*seed.y;`
         : kind === 'spray' ? `
           float life = 1.8; float age = mod(time*1.0 + seed.w*7.0, life); float u = age/life;

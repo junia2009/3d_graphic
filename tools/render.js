@@ -36,6 +36,7 @@ if (await page.evaluate('window.FAILED')) { console.log('init failed'); process.
 console.log(`init ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
 if (args.cam) await page.evaluate(c => { window.CAM_OVERRIDE = c.split(',').map(Number); }, String(args.cam));
+if (args.eval) await page.evaluate(String(args.eval));
 if (args.exportPath) {
   const data = await page.evaluate(() => window.exportPath());
   fs.writeFileSync(path.resolve(root, args.exportPath), JSON.stringify(data));
@@ -44,7 +45,7 @@ if (args.exportPath) {
 let n = 0; const tStart = Date.now();
 for (const j of jobs) {
   const ts = Date.now();
-  const url = await page.evaluate(async (t) => { await window.renderFrame(t); return window.grab(); }, j.t);
+  const url = await page.evaluate(async ([t, post]) => { await window.renderFrame(t); if (post) await eval(post); return window.grab(); }, [j.t, args.post ? fs.readFileSync(String(args.post), 'utf8') : null]);
   fs.writeFileSync(path.join(outDir, j.name), Buffer.from(url.split(',')[1], 'base64'));
   n++;
   const el = (Date.now() - tStart) / 1000, per = el / n;

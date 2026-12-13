@@ -152,10 +152,11 @@ export class Post {
         const int NB = 12;
         for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }
         col /= float(NB);
-        // chromatic aberration towards the frame edges (lens)
-        vec2 cc = vUv - 0.5; float r2 = dot(cc,cc);
-        col.r = mix(col.r, sampleC(vUv - cc*aberr*r2).r, 0.6);
-        col.b = mix(col.b, sampleC(vUv + cc*aberr*r2).b, 0.6);
+        ${ctx.debug === 'nan' ? `{ vec3 c0 = sampleC(vUv); bool bad = any(isnan(c0)) || any(isinf(c0)) || max(c0.r,max(c0.g,c0.b)) > 60000.; bool neg = min(c0.r,min(c0.g,c0.b)) < 0.0;
+          vec3 cb = texture2D(tBloom, vUv).rgb; bool bb = !(cb.r==cb.r) || !(cb.g==cb.g) || !(cb.b==cb.b);
+          if (bad) { gl_FragColor = vec4(1,0,0,1); return; } if (neg) { gl_FragColor = vec4(0,0,1,1); return; } if (bb) { gl_FragColor = vec4(1,1,0,1); return; } }` : ''}
+        // (lens chromatic aberration disabled: it re-sampled R/B without the motion blur and fringed moving edges)
+        vec2 cc = vUv - 0.5;
         // ---- bloom ----
         col += texture2D(tBloom, vUv).rgb * bloomStr;
         // ---- anamorphic-ish sun flare & ghosts ----
@@ -188,8 +189,8 @@ export class Post {
         // dither
         col += (hash12(gl_FragCoord.xy + 0.5*frame) - 0.5)/255.;
         gl_FragColor = vec4(clamp(col,0.,1.), 1.);
-      }`, { ...camU, tComp: { value: this.rtComp.texture }, tBloom: { value: null }, tTitle: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
-      exposure: { value: 1 }, frame: { value: 0 }, blurScale: { value: 1.0 }, fade: { value: 1 }, titleA: { value: 0 }, sunScreen: { value: new THREE.Vector2() }, sunVis: { value: 0 },
+      }`, { ...camU, tComp: { value: (ctx.debug === 'scene' || ctx.debug === 'nan') ? this.rtScene.texture : this.rtComp.texture }, tBloom: { value: null }, tTitle: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
+      exposure: { value: 1 }, frame: { value: 0 }, blurScale: { value: 0.65 }, fade: { value: 1 }, titleA: { value: 0 }, sunScreen: { value: new THREE.Vector2() }, sunVis: { value: 0 },
       res: { value: new THREE.Vector2(W, H) }, bloomStr: { value: 0.07 }, aberr: { value: 0.0 } });
   }
 

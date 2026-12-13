@@ -26,6 +26,7 @@ async function init() {
 
   const scene = new THREE.Scene();
   const fxScene = new THREE.Scene();   // transparent effects composited after the atmosphere
+  window.__scene = scene; window.__THREE = THREE;
   const sky = createSky(renderer);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envMap = pmrem.fromEquirectangular(sky.texture).texture;
@@ -103,6 +104,7 @@ async function init() {
 
     // planar reflection for the lake
     lake.renderReflection(renderer, scene, camera, [lake.mesh]);
+    window.__dbg = { lake, renderer, post };
 
     renderer.setRenderTarget(post.rtScene); renderer.setClearColor(0x000000, 1); renderer.clear();
     renderer.shadowMap.needsUpdate = true;
