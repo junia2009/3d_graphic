@@ -1,0 +1,221 @@
+// Post-processing pipeline: aerial perspective, volumetric light shafts, clouds composite, bloom,
+// camera motion blur, filmic tone-mapping & grade.
+import * as THREE from 'three';
+import { NOISE } from './glsl.js';
+import { MAPS_GLSL } from './terrain.js';
+
+const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+
+export const DEPTH_GLSL = /* glsl */ `
+uniform sampler2D tDepth; uniform mat4 projInv; uniform mat4 camWorld; uniform vec3 camPos;
+vec3 viewPosFromDepth(vec2 uv, float d){ vec4 c = vec4(uv*2.-1., d*2.-1., 1.); vec4 v = projInv*c; return v.xyz/v.w; }
+vec3 worldFromDepth(vec2 uv, float d){ return (camWorld*vec4(viewPosFromDepth(uv,d),1.)).xyz; }
+vec3 rayDir(vec2 uv){ vec3 v = viewPosFromDepth(uv, 1.0); return normalize(mat3(camWorld)*v); }
+vec2 equiUV(vec3 d){ return vec2(atan(d.z,d.x)*0.15915494+0.5, asin(clamp(d.y,-1.,1.))*0.31830989+0.5); }
+`;
+
+export const FOG_GLSL = /* glsl */ `
+uniform float fogA; uniform float fogB; uniform float fogH0; uniform vec3 fogExt;
+// optical depth of exponential height fog between a and b
+float fogOD(vec3 a, vec3 b){
+  float d = length(b-a); float dy = b.y - a.y;
+  float k = fogB*dy; float f = abs(k) > 1e-4 ? (1.0 - exp(-k))/k : 1.0 - 0.5*k;
+  return fogA * exp(-fogB*(a.y - fogH0)) * f * d;
+}
+`;
+
+function fsMat(frag, uniforms = {}, defines = {}) {
+  return new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: frag, uniforms, defines, depthTest: false, depthWrite: false });
+}
+
+export class Post {
+  constructor(renderer, W, H, ctx) {
+    this.r = renderer; this.W = W; this.H = H; this.ctx = ctx;
+    const hf = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false };
+    const depthTex = new THREE.DepthTexture(W, H, THREE.FloatType);
+    this.rtScene = new THREE.WebGLRenderTarget(W, H, { ...hf, depthBuffer: true, samples: ctx.samples ?? 4, depthTexture: depthTex });
+    this.rtComp = new THREE.WebGLRenderTarget(W, H, hf);
+    this.rtComp2 = new THREE.WebGLRenderTarget(W, H, hf);
+    this.vW = Math.ceil(W / 2); this.vH = Math.ceil(H / 2);
+    this.rtVol = new THREE.WebGLRenderTarget(this.vW, this.vH, hf);
+    this.rtShaft = new THREE.WebGLRenderTarget(Math.ceil(W / 4), Math.ceil(H / 4), hf);
+    this.bloom = [];
+    let w = W, h = H;
+    for (let i = 0; i < 6; i++) { w = Math.ceil(w / 2); h = Math.ceil(h / 2); this.bloom.push({ a: new THREE.WebGLRenderTarget(w, h, hf), b: new THREE.WebGLRenderTarget(w, h, hf), w, h }); }
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+    this.qScene = new THREE.Scene(); this.qScene.add(this.quad); this.qScene.matrixWorldAutoUpdate = false;
+    this.qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    const camU = { tDepth: { value: depthTex }, projInv: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() } };
+    this.camU = camU;
+    const fogU = ctx.fogUniforms;
+    const S = ctx.sunDir;
+
+    // ---- light shafts: fraction of haze in terrain shadow along the view ray (quarter res) ----
+    this.shaftMat = fsMat(NOISE + DEPTH_GLSL + FOG_GLSL + MAPS_GLSL + `
+      uniform vec3 sunDir; uniform float frame; varying vec2 vUv;
+      uniform sampler2D tShadow; uniform mat4 shadowMat; uniform float useShadow;
+      float objShadow(vec3 p){ if(useShadow<0.5) return 1.; vec4 s = shadowMat*vec4(p,1.); s.xyz/=s.w; s.xyz=s.xyz*0.5+0.5;
+        if(any(lessThan(s.xy,vec2(0.)))||any(greaterThan(s.xy,vec2(1.)))) return 1.;
+        float d = unpackRGBAToDepth(texture2D(tShadow, s.xy)); return step(s.z - 0.002, d); }
+      void main(){
+        float d = texture2D(tDepth, vUv).r;
+        vec3 rd = rayDir(vUv);
+        float tmax = d >= 0.99999 ? 9000. : min(length(worldFromDepth(vUv,d) - camPos), 9000.);
+        const int N = 40; float jit = hash12(gl_FragCoord.xy + frame*17.31);
+        float lit = 0., wsum = 0.;
+        float t0 = 0.;
+        for(int i=0;i<N;i++){
+          float f = (float(i)+jit)/float(N); float t = tmax * f*f; float dt = tmax*(2.*f)/float(N);
+          vec3 p = camPos + rd*t;
+          float dens = exp(-fogB*(p.y-fogH0)) * dt;
+          float sh = terrainShadow(p) * (t < 220. ? objShadow(p) : 1.);
+          lit += sh*dens; wsum += dens;
+        }
+        gl_FragColor = vec4(wsum > 0. ? lit/wsum : 1., 0., 0., 1.);
+      }`, { ...camU, ...fogU, ...ctx.mapU, sunDir: { value: S }, frame: { value: 0 }, tShadow: { value: null }, shadowMat: { value: new THREE.Matrix4() }, useShadow: { value: 0 } });
+    this.shaftMat.extensions = {};
+    this.shaftMat.fragmentShader = '#include <packing>\n' + this.shaftMat.fragmentShader;
+
+    // ---- composite: aerial perspective + shafts + clouds (bilateral upsample) ----
+    this.compMat = fsMat(DEPTH_GLSL + FOG_GLSL + `
+      uniform sampler2D tScene; uniform sampler2D tVol; uniform sampler2D tShaft; uniform sampler2D tSky;
+      uniform float debugVol; uniform vec2 volSize; uniform vec3 sunDir; uniform vec3 sunCol; uniform float shaftStr; uniform float flash; varying vec2 vUv;
+      float linZ(float d){ return -viewPosFromDepth(vUv, d).z; }
+      void main(){
+        vec3 col = texture2D(tScene, vUv).rgb;
+        float d = texture2D(tDepth, vUv).r;
+        vec3 rd = rayDir(vUv);
+        float cs = dot(rd, sunDir);
+        float sh = texture2D(tShaft, vUv).r;
+        vec3 hz = texture2D(tSky, equiUV(normalize(vec3(rd.x, max(rd.y,0.0)*0.6+0.035, rd.z)))).rgb;
+        float mie = 0.0;
+        if (d < 0.99999) {
+          vec3 wp = worldFromDepth(vUv, d);
+          float od = fogOD(camPos, wp);
+          vec3 T = exp(-od*fogExt);
+          // ambient haze colour (from sky) + forward-scattered sun glow, the latter darkened in shadowed haze
+          vec3 sunGlow = sunCol * (0.04/pow(1.0001 + 0.64 - 1.6*cs, 1.5)) * 0.35;
+          vec3 inscat = hz*0.85 + sunGlow * mix(0.08, 1.0, sh);
+          inscat *= mix(0.55, 1.0, sh);
+          col = col*T + inscat*(1.0-T);
+        } else {
+          // god rays over the sky: darken sky glow where peaks shadow the haze between us and the horizon
+          float k = smoothstep(0.75, 1.0, cs);
+          col *= mix(1.0, mix(0.55, 1.0, sh), shaftStr*k*0.8 + 0.15*shaftStr);
+        }
+        col += flash*vec3(0.06,0.065,0.08);
+        // clouds / volumetrics, depth-aware upsample from half resolution
+        vec2 hp = vUv*volSize - 0.5; vec2 b = floor(hp); vec2 f = hp - b;
+        float zc = linZ(d); vec4 acc = vec4(0.); float wsum = 0.;
+        for(int j=0;j<2;j++) for(int i=0;i<2;i++){
+          vec2 o = vec2(i,j); vec2 uvn = (b + o + 0.5)/volSize;
+          float zn = -viewPosFromDepth(uvn, texture2D(tDepth, uvn).r).z;
+          float w = (i==0?1.-f.x:f.x)*(j==0?1.-f.y:f.y) * (1.0/(0.002 + abs(zn-zc)/max(zc,1.)));
+          acc += texture2D(tVol, uvn)*w; wsum += w;
+        }
+        vec4 vol = acc/wsum;
+        col = col*vol.a + vol.rgb;
+        if (debugVol > 0.5) col = vec3(1.0-vol.a)*4.0 + vec3(0.,0.,vol.a*0.3);
+        gl_FragColor = vec4(col, 1.);
+      }`, { ...camU, ...fogU, tScene: { value: this.rtScene.texture }, tVol: { value: this.rtVol.texture }, tShaft: { value: this.rtShaft.texture },
+      tSky: { value: ctx.skyTex }, volSize: { value: new THREE.Vector2(this.vW, this.vH) }, sunDir: { value: S }, sunCol: { value: ctx.sunCol }, shaftStr: { value: 1 }, flash: { value: 0 }, debugVol: { value: ctx.debug === 'vol' ? 1 : 0 } });
+
+    // ---- bloom ----
+    this.bloomDown = fsMat(`uniform sampler2D tSrc; uniform vec2 texel; uniform float thresh; varying vec2 vUv;
+      vec3 s(vec2 o){ return texture2D(tSrc, vUv + o*texel).rgb; }
+      void main(){ vec3 c = s(vec2(0))*0.25 + (s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*0.125
+                 + (s(vec2(-2,0))+s(vec2(2,0))+s(vec2(0,-2))+s(vec2(0,2)))*0.0625;
+        if (thresh > 0.) { float l = max(c.r,max(c.g,c.b)); c *= smoothstep(thresh, thresh*3., l); c = min(c, vec3(400.)); }
+        gl_FragColor = vec4(c,1.); }`, { tSrc: { value: null }, texel: { value: new THREE.Vector2() }, thresh: { value: 0 } });
+    this.bloomUp = fsMat(`uniform sampler2D tSrc; uniform sampler2D tAdd; uniform vec2 texel; uniform float w; varying vec2 vUv;
+      void main(){ vec3 c = vec3(0.);
+        for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ float k = (i==0?2.:1.)*(j==0?2.:1.); c += k*texture2D(tSrc, vUv + vec2(i,j)*texel).rgb; }
+        gl_FragColor = vec4(c/16.*w + texture2D(tAdd, vUv).rgb, 1.); }`, { tSrc: { value: null }, tAdd: { value: null }, texel: { value: new THREE.Vector2() }, w: { value: 1 } });
+
+    // ---- final: motion blur, bloom, sun flare, grade, grain, vignette, titles ----
+    this.finalMat = fsMat(NOISE + DEPTH_GLSL + `
+      uniform sampler2D tComp; uniform sampler2D tBloom; uniform sampler2D tTitle; uniform mat4 prevViewProj;
+      uniform float exposure; uniform float frame; uniform float blurScale; uniform float fade; uniform float titleA;
+      uniform vec2 sunScreen; uniform float sunVis; uniform vec2 res; uniform float bloomStr; uniform float aberr;
+      varying vec2 vUv;
+      vec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }
+      vec3 sampleC(vec2 uv){ return texture2D(tComp, uv).rgb; }
+      void main(){
+        // ---- camera motion blur (reprojection) ----
+        float d = texture2D(tDepth, vUv).r;
+        vec3 wp = d >= 0.99999 ? camPos + rayDir(vUv)*20000. : worldFromDepth(vUv, d);
+        vec4 pp = prevViewProj*vec4(wp,1.); vec2 puv = pp.xy/pp.w*0.5+0.5;
+        vec2 vel = (vUv - puv)*blurScale;
+        float vl = length(vel*res); if (vl > 60.) vel *= 60./vl;
+        vec3 col = vec3(0.); float jit = hash12(gl_FragCoord.xy + frame*3.7) - 0.5;
+        const int NB = 12;
+        for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }
+        col /= float(NB);
+        // chromatic aberration towards the frame edges (lens)
+        vec2 cc = vUv - 0.5; float r2 = dot(cc,cc);
+        col.r = mix(col.r, sampleC(vUv - cc*aberr*r2).r, 0.6);
+        col.b = mix(col.b, sampleC(vUv + cc*aberr*r2).b, 0.6);
+        // ---- bloom ----
+        col += texture2D(tBloom, vUv).rgb * bloomStr;
+        // ---- anamorphic-ish sun flare & ghosts ----
+        if (sunVis > 0.001) {
+          vec2 sp = sunScreen; vec2 dv = (vUv - sp)*vec2(res.x/res.y, 1.);
+          float streak = exp(-abs(dv.y)*260.) * exp(-abs(dv.x)*2.2) * 0.9;
+          vec3 fl = vec3(1.0,0.75,0.45)*streak;
+          for(int k=1;k<=4;k++){ vec2 gp = mix(sp, vec2(0.5), 1.0 + float(k)*0.42); vec2 g = (vUv-gp)*vec2(res.x/res.y,1.);
+            float rr = 0.02 + 0.025*float(k); fl += vec3(0.4,0.6,1.0)*(0.035/float(k))*smoothstep(rr, rr*0.7, length(g)); }
+          col += fl*sunVis*8.0;
+        }
+        // ---- exposure, filmic curve, grade ----
+        col *= exposure;
+        // warm highlights / teal shadows split-tone in linear space
+        float lum = dot(col, vec3(0.2126,0.7152,0.0722));
+        col = mix(col, col*vec3(0.92,1.0,1.08), smoothstep(0.25,0.0,lum)*0.5);
+        col = mix(col, col*vec3(1.06,1.0,0.9), smoothstep(0.3,1.5,lum)*0.5);
+        col = aces(col);
+        float l2 = dot(col, vec3(0.2126,0.7152,0.0722));
+        col = mix(vec3(l2), col, 1.08);
+        col = pow(col, vec3(1.0/2.2));
+        // vignette
+        col *= mix(1.0, 0.58, smoothstep(0.15, 0.9, length(cc*vec2(1.0,0.8))*1.35));
+        // titles
+        col *= fade;
+        if (titleA > 0.0) { vec4 tt = texture2D(tTitle, vUv); col = mix(col, tt.rgb, tt.a*titleA); }
+        // film grain (luma-weighted)
+        float gr = hash12(gl_FragCoord.xy*1.37 + frame*91.7) + hash12(gl_FragCoord.xy*0.71 - frame*13.1) - 1.0;
+        col += gr*0.022*(0.4 + 0.6*(1.0-l2));
+        // dither
+        col += (hash12(gl_FragCoord.xy + 0.5*frame) - 0.5)/255.;
+        gl_FragColor = vec4(clamp(col,0.,1.), 1.);
+      }`, { ...camU, tComp: { value: this.rtComp.texture }, tBloom: { value: null }, tTitle: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
+      exposure: { value: 1 }, frame: { value: 0 }, blurScale: { value: 1.0 }, fade: { value: 1 }, titleA: { value: 0 }, sunScreen: { value: new THREE.Vector2() }, sunVis: { value: 0 },
+      res: { value: new THREE.Vector2(W, H) }, bloomStr: { value: 0.07 }, aberr: { value: 0.0 } });
+  }
+
+  pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qScene, this.qCam); }
+
+  updateCamera(cam) {
+    this.camU.projInv.value.copy(cam.projectionMatrixInverse);
+    this.camU.camWorld.value.copy(cam.matrixWorld);
+    this.camU.camPos.value.setFromMatrixPosition(cam.matrixWorld);
+  }
+
+  runBloom(src) {
+    let s = src, sw = this.W, sh = this.H;
+    for (let i = 0; i < this.bloom.length; i++) {
+      const L = this.bloom[i];
+      this.bloomDown.uniforms.tSrc.value = s.texture; this.bloomDown.uniforms.texel.value.set(1 / sw, 1 / sh);
+      this.bloomDown.uniforms.thresh.value = i === 0 ? 1.2 : 0;
+      this.pass(this.bloomDown, L.a); s = L.a; sw = L.w; sh = L.h;
+    }
+    for (let i = this.bloom.length - 1; i > 0; i--) {
+      const L = this.bloom[i], P = this.bloom[i - 1];
+      this.bloomUp.uniforms.tSrc.value = (i === this.bloom.length - 1 ? L.a : L.b).texture;
+      this.bloomUp.uniforms.tAdd.value = P.a.texture; this.bloomUp.uniforms.texel.value.set(1 / L.w, 1 / L.h);
+      this.bloomUp.uniforms.w.value = 1.0;
+      this.pass(this.bloomUp, P.b);
+    }
+    return this.bloom[0].b.texture;
+  }
+}
