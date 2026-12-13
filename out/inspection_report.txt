@@ -1,0 +1,24 @@
+frames found: 576 (expected 576)
+missing: none
+mean luminance: min 0.003 max 0.557 avg 0.379
+frame issues:
+   f_0000.png: very dark (mean 0.003)
+   f_0001.png: very dark (mean 0.005)
+   f_0002.png: very dark (mean 0.013)
+
+audio: 48000 Hz, 2 ch, 24.000 s, peak 0.890 (-1.01 dBFS), rms -14.4 dBFS
+clipped samples: 0
+NaN: False
+   0- 2s  rms  -21.8 dBFS  L/R balance 1.47
+   2- 4s  rms  -16.3 dBFS  L/R balance 1.39
+   4- 6s  rms  -13.4 dBFS  L/R balance 1.01
+   6- 8s  rms  -14.9 dBFS  L/R balance 1.07
+   8-10s  rms  -15.5 dBFS  L/R balance 1.11
+  10-12s  rms  -11.2 dBFS  L/R balance 0.96
+  12-14s  rms  -12.1 dBFS  L/R balance 1.07
+  14-16s  rms  -15.6 dBFS  L/R balance 0.93
+  16-18s  rms  -12.3 dBFS  L/R balance 0.92
+  18-20s  rms  -13.7 dBFS  L/R balance 0.98
+  20-22s  rms  -15.6 dBFS  L/R balance 0.91
+  22-24s  rms  -25.0 dBFS  L/R balance 1.02
+last 0.5 s rms -34.9 dBFS (reverb tail present)
