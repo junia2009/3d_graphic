@@ -24,13 +24,13 @@ function box(w, h, d, x, y, z, paint = 0) {
   const g = new THREE.BoxGeometry(w, h, d, Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(h / 1.5)), Math.max(1, Math.round(d / 1.5)));
   g.translate(x, y, z); tag(g, paint); return g;
 }
-function tag(g, paint) {
+export function tag(g, paint) {
   const n = g.attributes.position.count; const a = new Float32Array(n).fill(paint);
   g.setAttribute('paint', new THREE.BufferAttribute(a, 1));
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   return g;
 }
-function clean(g) { // keep only attributes we merge
+export function clean(g) { // keep only attributes we merge
   for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'paint'].includes(k)) g.deleteAttribute(k);
   if (!g.index) { const n = g.attributes.position.count; const ix = new Uint32Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
   return g;
@@ -353,7 +353,7 @@ void marbleSurface(vec3 p, vec3 n, float paint, out vec3 alb, out float rough, o
     float jy = min(fract(yy), 1.0-fract(yy))*course; float jx = min(fract(along), 1.0-fract(along))*1.25;
     joint = 1.0 - smoothstep(0.004, 0.018, min(jy, jx));
     if (abs(n.y) > 0.7) joint = 0.0; }
-  float isWall = step(5.5, paint);
+  float isWall = step(5.5, paint) * step(paint, 6.5);
   // column drums: joints every drum, only on vertical faces of shafts (paint 0)
   float drumH = ${((T.Hc - 0.85) / 11).toFixed(4)};
   float dy = (p.y - ${T.y0.toFixed(3)})/drumH; float dj = min(fract(dy), 1.0-fract(dy))*drumH;
@@ -375,6 +375,16 @@ void marbleSurface(vec3 p, vec3 n, float paint, out vec3 alb, out float rough, o
   base *= mix(vec3(1.0), vec3(0.86,0.78,0.66), smoothstep(0.4, 0.75, big));
   float bio = smoothstep(0.45, 0.8, fbm3(p*0.25 - 4.0, 4)) * (0.5 + 0.5*vert);
   base = mix(base, base*vec3(0.62,0.62,0.6), bio*0.55);
+  // 7.x = ruin stone (tholos, stoa): centuries older and fallen; the fraction gives each block its own tone
+  if (paint > 6.5) {
+    float bv = fract(paint);
+    base *= 0.64 + 0.3*bv;
+    base = mix(base, base*vec3(0.9,0.84,0.74), 0.5 + 0.4*fbm3(p*0.7 + bv*9.0, 3));
+    float lc = smoothstep(0.6, 0.72, fbm3(p*1.8 + bv*13.0, 4));
+    base = mix(base, vec3(0.58,0.46,0.22), lc*0.55*(0.3 + 0.7*max(n.y, 0.0)));
+    base = mix(base, vec3(0.16,0.16,0.14), smoothstep(0.66, 0.75, fbm3(p*3.1 - bv*5.0, 3))*0.45);
+    base *= mix(0.72, 1.0, smoothstep(-0.6, 0.6, n.y + 0.3*bv));
+  }
   alb = base;
   rough = mix(0.62, 0.45, pat) + l1*0.2 + l2*0.2;
   if (paint > 3.5 && paint < 4.5) rough = 0.8;

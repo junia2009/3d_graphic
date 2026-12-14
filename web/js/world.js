@@ -12,6 +12,11 @@ export const OUTLET_X = 384;           // lake lip / waterfall top
 export const TEMPLE = { x: -6, z: 0, y: 1500 };
 export const BRAZIER = { x: 58, z: 0, y: 1500 };
 export const CLOUD = { base: 980, top: 1225 };
+// walk-mode monuments on the summit plateau: a ruined tholos at the eastern rim above the lake basin,
+// the stumps of a stoa along the north edge, and votive tripods lining the processional way
+export const THOLOS = { x: 70, z: 22, r: 8.8 };
+export const STOA = { x0: -38, x1: 26, z: -54, d: 7 };
+export const VOTIVES = [22, 34, 46, 70].flatMap((x) => [[x, -7.4], [x, 7.4]]);
 
 function gauss(x, z, cx, cz, s) { const dx = x - cx, dz = z - cz; return Math.exp(-(dx * dx + dz * dz) / (2 * s * s)); }
 

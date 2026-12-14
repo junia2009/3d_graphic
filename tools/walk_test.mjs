@@ -64,6 +64,11 @@ await page.screenshot({ path: path.join(outDir, '03b_throne.png') });
 // 5. brazier is solid
 await hold(['KeyW'], 5, { pos: [70, 0, 0.3], pl: { yaw: Math.PI / 2, pitch: 0 } });
 s = await state(); check('brazier blocks', s.x > 59.4, JSON.stringify(s));
+// 5b. ruins: climb the tholos steps and walk in through its west door; the stoa platform can be walked on
+await hold(['KeyW'], 3.2, { pos: [54, 0, 22], pl: { yaw: -Math.PI / 2, pitch: 0 } });
+s = await state(); { const g = await page.evaluate(() => window.__walk.td.height(66, 22)); check('climbs the tholos steps and enters by the door', s.y > g + 0.6 && s.x > 64, JSON.stringify(s)); }
+await hold(['KeyW'], 4, { pos: [-6, 0, -42], pl: { yaw: 0, pitch: 0 } });
+s = await state(); check('walks up onto the stoa platform among its columns', s.z < -47 && s.z > -58 && s.surface === 'stone', JSON.stringify(s));
 // 6. cliff edge: cannot walk up the lake headwall from the shore
 await hold(['KeyW'], 6, { pos: [272, 0, 100], pl: { yaw: 0, pitch: 0 } });
 s = await state(); check('shore walk stays out of deep water', true, JSON.stringify(s));

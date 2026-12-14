@@ -1,6 +1,6 @@
 // OLYMPUS — walk mode. The film's world rendered in real time, explored on foot (or in flight).
 import * as THREE from 'three';
-import { LAKE, TEMPLE, BRAZIER, PLATEAU, CLOUD, OUTLET_X } from './world.js';
+import { LAKE, TEMPLE, BRAZIER, PLATEAU, CLOUD, OUTLET_X, THOLOS, STOA } from './world.js';
 import { createSky } from './sky.js';
 import { TerrainData, buildTerrainMesh, createTerrainMaterial, mapUniforms } from './terrain.js';
 import { Post } from './post.js';
@@ -72,7 +72,8 @@ class Collider {
     }
   }
   box(x0, x1, z0, z1, y0, y1, surface = 'stone') { this._add({ t: 0, x0, x1, z0, z1, y0, y1, surface }, x0, x1, z0, z1); }
-  cyl(x, z, r, y0, y1, floor = false, surface = 'stone') { this._add({ t: 1, x, z, r, y0, y1, floor, surface }, x - r, x + r, z - r, z + r); }
+  // floor: the top can be stood on (within fr, default 3/4 of r: rocks are rounded); otherwise a wall
+  cyl(x, z, r, y0, y1, floor = false, surface = 'stone', fr = r * 0.75) { this._add({ t: 1, x, z, r, y0, y1, floor, surface, fr }, x - r, x + r, z - r, z + r); }
   near(x, z, rad) {
     const out = new Set();
     for (let i = Math.floor((x - rad) / this.C); i <= Math.floor((x + rad) / this.C); i++) for (let j = Math.floor((z - rad) / this.C); j <= Math.floor((z + rad) / this.C); j++) {
@@ -88,7 +89,7 @@ class Collider {
     let h = this.terrain(x, z), surface = 'terrain';
     for (const o of this.near(x, z, 0.5)) {
       if (o.t === 0) { if (x >= o.x0 && x <= o.x1 && z >= o.z0 && z <= o.z1 && o.y1 <= y + STEP && o.y1 > h) { h = o.y1; surface = o.surface; } }
-      else if (o.floor && Math.hypot(x - o.x, z - o.z) < o.r * 0.75 && o.y1 <= y + STEP && o.y1 > h) { h = o.y1; surface = o.surface; }
+      else if (o.floor && Math.hypot(x - o.x, z - o.z) < o.fr && o.y1 <= y + STEP && o.y1 > h) { h = o.y1; surface = o.surface; }
     }
     if (surface === 'terrain') {
       if (this.inLake(x, z) && h < LAKE.y - 0.02) surface = 'water';
@@ -150,6 +151,15 @@ function buildColliders(col, ctx) {
   for (const c of v.cyp || []) col.cyl(c.x, c.z, 0.55 * c.s, c.y, c.y + 14 * c.s, false, 'grass');
   for (const c of v.pines || []) col.cyl(c.x, c.z, 0.42 * c.s, c.y, c.y + 12 * c.s, false, 'grass');
   for (const r of v.rocks || []) col.cyl(r.x, r.z, 0.92 * r.s, r.y - 1, r.y + 0.62 * r.s, true, 'stone');
+  for (const o of v.olives || []) col.cyl(o.x, o.z, 0.42 * o.s, o.y, o.y + 3 * o.s, false, 'grass');
+  // ruins: tholos steps (round floors), stoa platform, column stumps, wall courses, fallen drums, votive pedestals
+  const R = ctx.ruins;
+  if (R) {
+    for (const f of R.floors) { if (f.box) col.box(...f.box, f.top - 3, f.top); else col.cyl(f.x, f.z, f.r, f.top - 3, f.top, true, 'stone', f.r); }
+    for (const w of R.walls) col.box(...w);
+    for (const [x, z, r, lo, hi] of R.cyls) col.cyl(x, z, r, lo, hi);
+    for (const [x, z, r, top] of R.rocks) col.cyl(x, z, r, top - 2, top, true, 'stone');
+  }
 }
 
 // ------------------------------------------------------------------ input
@@ -276,7 +286,7 @@ async function init() {
   const waterfall = createWaterfall(td, ctx); fxScene.add(waterfall);
   Object.assign(ctx, { temple, brazier, lake, waterfall, terrain, sun, sky });
 
-  const stages = [['./vegetation.js', '糸杉と草を植えています…', 0.65], ['./life.js', '鷲と鳩を放っています…', 0.75], ['./fx.js', '炎と大気を灯しています…', 0.8]];
+  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84]];
   for (const [mod, msg, p] of stages) { status(msg, p); await tick(); const m = await import(mod); if (m.setup) await m.setup(ctx); }
 
   const col = new Collider(td); buildColliders(col, ctx);
@@ -321,6 +331,8 @@ async function init() {
     if (inCella) return '聖　域';
     if (Math.abs(p.x - TEMPLE.x) < TD.L / 2 + 3 && Math.abs(p.z - TEMPLE.z) < TD.Wd / 2 + 3) return 'ゼウスの神殿';
     if (Math.hypot(p.x - BRAZIER.x, p.z - BRAZIER.z) < 12) return '聖　火';
+    if (Math.hypot(p.x - THOLOS.x, p.z - THOLOS.z) < THOLOS.r + 6) return '円形神殿の跡';
+    if (p.x > STOA.x0 - 4 && p.x < STOA.x1 + 4 && Math.abs(p.z - STOA.z) < STOA.d / 2 + 8) return '列柱廊の跡';
     if (Math.hypot(p.x - (OUTLET_X - 4), p.z - LAKE.z) < 26) return '天の滝';
     if (Math.hypot((p.x - LAKE.x) / LAKE.rx, (p.z - LAKE.z) / LAKE.rz) < 1.3 && p.y < LAKE.y + 12) return '鏡の湖';
     if (Math.hypot(p.x - PLATEAU.x, p.z - PLATEAU.z) < PLATEAU.r) return 'オリンポス山頂';
