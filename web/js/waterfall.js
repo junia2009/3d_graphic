@@ -12,9 +12,7 @@ import { MAPS_GLSL, mapUniforms } from './terrain.js';
 import { mulberry32, snoise } from './noise.js';
 import { LAKE, OUTLET_X } from './world.js';
 
-const G = 9.81, VT = 17; // a thin fall breaks into clumps and drops: low terminal speed
-const fallY = (t) => (VT * VT / G) * Math.log(Math.cosh(G * t / VT));
-const fallV = (t) => VT * Math.tanh(G * t / VT);
+const G = 9.81;
 
 const COMMON_GLSL = /* glsl */`
 uniform sampler2D tDepth; uniform vec2 nf; uniform vec2 res; uniform sampler2D tSky;
@@ -40,47 +38,66 @@ export async function setup(ctx) {
     time: { value: 0 }, sunDir: { value: ctx.sunDir }, sunCol: { value: ctx.sunCol }, camP: { value: new THREE.Vector3() },
   };
   const H = (x, z) => td.height(x, z);
-  const TOP = LAKE.y + 0.04, DRAW = 0.55; // lake level and the draw-down at the brink
 
-  // ---------- where the water leaves the rock ----------
-  const lipX = (z) => { let x = OUTLET_X - 6; while (x < OUTLET_X + 10 && H(x, z) > LAKE.y - 3.0) x += 0.1; return x - 0.3; };
-  // half-width of the overflow (the notch), measured at the brink
+  // ---------- sources ----------
+  // Olympus is karst limestone: rain and snowmelt over the whole massif sink into the rock, run along the bedding
+  // and burst out of the cliff where they meet an impermeable layer. So the big water here does not come from the
+  // little summit lake (which only spills a thin ribbon over its brink) but from springs in the wall below it:
+  // one main resurgence jetting out of a cave under pressure, a second smaller one, and a line of seeps along the
+  // same bedding plane. That is where the volume — and the roar — comes from.
+  const cliffX = (y, z) => { let x = OUTLET_X - 8; while (x < OUTLET_X + 40 && H(x, z) > y) x += 0.1; return x; };
+  const lakeLipX = (z) => { let x = OUTLET_X - 6; while (x < OUTLET_X + 10 && H(x, z) > LAKE.y - 3.0) x += 0.1; return x - 0.3; };
   let zA = LAKE.z, zB = LAKE.z;
   for (let z = LAKE.z; z > LAKE.z - 30; z -= 0.25) { if (H(OUTLET_X - 4, z) > LAKE.y - 0.25) break; zA = z; }
   for (let z = LAKE.z; z < LAKE.z + 30; z += 0.25) { if (H(OUTLET_X - 4, z) > LAKE.y - 0.25) break; zB = z; }
-  const ZC = (zA + zB) / 2, HW = Math.max(2.2, Math.min(3.2, (zB - zA) / 2 - 0.3));
+  const SPRING_Y = 1352;
+  const SOURCES = [
+    // the lake overflow: a ~0.4 m deep spillway, critical-depth speed ~1.7 m/s, ~2 m³/s
+    { name: 'lake', zc: (zA + zB) / 2, hw: Math.max(2.2, Math.min(3.2, (zB - zA) / 2 - 0.3)), y0: LAKE.y + 0.04 - 0.55, v0: 1.7, vt: 17,
+      spread: [0.32, 0.07], thick: 1, lip: lakeLipX, lake: true, dens: 1, T0: -3.0, seed: 0.13, tau: 4 },
+    // main resurgence: ~6 m wide, ~1 m thick jet leaving the cave at ~5 m/s (≈25 m³/s in the melt season)
+    { name: 'spring', zc: -13, hw: 5.6, y0: SPRING_Y, v0: 6.8, vt: 26, spread: [0.6, 0.07], thick: 3.2,
+      lip: (z) => cliffX(SPRING_Y + 1.2, z) - 0.2, dens: 1.15, T0: -0.6, seed: 0.57, tau: 2.2 },
+    // a smaller twin further north (~5 m³/s)
+    { name: 'spring2', zc: 22, hw: 1.7, y0: SPRING_Y + 3.5, v0: 3.6, vt: 20, spread: [0.4, 0.06], thick: 1.5,
+      lip: (z) => cliffX(SPRING_Y + 4.7, z) - 0.2, dens: 1.05, T0: -0.5, seed: 0.31, tau: 2.0 },
+  ];
+  const lakeSrc = SOURCES[0];
 
-  // a point of the flow: column u ∈ [-1,1], travel time t (t<0: still on the lake, approaching the brink)
-  const colParams = (u, layer) => {
-    const k = snoise(u * 1.7 + layer * 3.1, 0.37 + layer);
-    return {
-      v0: 1.7 * (1 - 0.3 * u * u) * (1 + 0.14 * k) * (1 + 0.05 * layer), // critical-depth speed over a ~0.4 m deep spillway
-      zw: snoise(u * 2.3 + 9.1, layer * 1.3) * 0.5, // lateral wander amplitude
+  for (const S of SOURCES) {
+    S.fallY = (t) => (S.vt * S.vt / G) * Math.log(Math.cosh(G * t / S.vt));
+    S.fallV = (t) => S.vt * Math.tanh(G * t / S.vt);
+    S.sp = (t) => S.spread[0] * t + S.spread[1] * t * t;
+    const lips = new Map();
+    S.lipAt = (z) => { const k = Math.round(z * 10); if (!lips.has(k)) lips.set(k, S.lip(z)); return lips.get(k); };
+    S.col = (u, layer) => {
+      const k = snoise(u * 1.7 + layer * 3.1 + S.seed * 10, 0.37 + layer);
+      return { v0: S.v0 * (1 - 0.3 * u * u) * (1 + 0.14 * k) * (1 + 0.05 * layer), zw: snoise(u * 2.3 + 9.1 + S.seed * 7, layer * 1.3) * 0.5 };
     };
-  };
-  const spread = (t) => 0.32 * t + 0.07 * t * t;
-  function flowPoint(u, t, layer, out = [0, 0, 0]) {
-    const { v0, zw } = colParams(u, layer);
-    const z0 = ZC + u * HW;
-    const lx = lipX(z0);
-    let x, y, z;
-    if (t < 0) {
-      x = lx + v0 * t * (1 + 0.18 * t); // decelerates backwards: the lake is nearly still a few metres upstream
-      y = TOP - DRAW * Math.exp(1.6 * t);
-      z = ZC + u * HW * (1 - 0.12 * t);
-    } else {
-      const out1 = (layer === 3 ? -0.2 : layer === 1 ? 0.25 + 0.12 * t : layer === 2 ? 0.5 + 0.3 * t : 0);
-      x = lx + v0 * t + out1;
-      y = TOP - DRAW - fallY(t);
-      z = ZC + u * (HW + spread(t)) + zw * t * 0.6 + Math.sin(t * 1.3 + u * 5) * 0.15 * t;
-    }
-    out[0] = x; out[1] = y; out[2] = z; return out;
-  }
-  // march a column until it strikes the rock
-  function impactT(u, layer) {
-    const p = [0, 0, 0];
-    for (let t = 1.2; t < 8; t += 0.02) { flowPoint(u, t, layer, p); if (H(p[0], p[2]) > p[1] - 0.2) return t; }
-    return 8;
+    // a point of the flow: column u ∈ [-1,1], travel time t (t<0: still upstream of where it leaves the rock)
+    S.point = (u, t, layer, out = [0, 0, 0]) => {
+      const { v0, zw } = S.col(u, layer);
+      const lx = S.lipAt(S.zc + u * S.hw);
+      if (t < 0) {
+        if (S.lake) { out[0] = lx + v0 * t * (1 + 0.18 * t); out[1] = S.y0 + 0.55 - 0.55 * Math.exp(1.6 * t); out[2] = S.zc + u * S.hw * (1 - 0.12 * t); }
+        else { out[0] = lx + v0 * t; out[1] = S.y0 + (layer === 3 ? -0.6 : 0.3) * S.thick * 0.4; out[2] = S.zc + u * S.hw; } // inside the conduit
+        return out;
+      }
+      const th = S.thick;
+      const out1 = (layer === 3 ? -0.2 * th : layer === 1 ? (0.25 + 0.12 * t) * th : layer === 2 ? (0.5 + 0.3 * t) * th : 0);
+      // a pressurised jet keeps its height a little: thickness shows as a vertical offset of the layers at the mouth
+      const lift = S.lake ? 0 : (layer === 3 ? -0.45 : layer === 1 ? 0.2 : layer === 2 ? 0.45 : 0) * th * Math.exp(-t * 1.5);
+      // air drag bleeds the horizontal speed: the jet arcs out, then drops nearly plumb
+      out[0] = lx + v0 * S.tau * (1 - Math.exp(-t / S.tau)) + out1;
+      out[1] = S.y0 - S.fallY(t) + lift;
+      out[2] = S.zc + u * (S.hw + S.sp(t)) + zw * t * 0.6 + Math.sin(t * 1.3 + u * 5) * 0.15 * t;
+      return out;
+    };
+    S.impactT = (u, layer) => {
+      const p = [0, 0, 0];
+      for (let t = S.lake ? 1.2 : 0.4; t < 9; t += 0.02) { S.point(u, t, layer, p); if (H(p[0], p[2]) > p[1] - 0.2) return t; }
+      return 9;
+    };
   }
 
   // ---------- geometry builders ----------
@@ -94,80 +111,116 @@ export async function setup(ctx) {
   };
   const grid = (cols, rows, idx, base) => { for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) { const a = base + j * cols + i, b = a + 1, c = a + cols, d = c + 1; idx.push(a, c, b, b, c, d); } };
 
-  // curtain sheets: 0 core, 3 back (against the rock), 1 middle, 2 front veil
+  // curtain sheets per source: 3 back (against the rock), 0 core, 1 middle, 2 front veil
   const SHEETS = [{ layer: 3, dens: 0.4, w: 1.1, seed: 0.71 }, { layer: 0, dens: 0.9, w: 1.0, seed: 0.13 }, { layer: 1, dens: 0.5, w: 1.2, seed: 0.42 }, { layer: 2, dens: 0.38, w: 1.5, seed: 0.89 }];
-  let impactPts = [];
+  const impacts = new Map();
   {
     const pos = [], w = [], k = [], idx = [];
-    const COLS = 24, ROWS = 170, T0 = -3.0;
-    for (const S of SHEETS) {
-      const base = pos.length / 3;
-      const tEnd = [];
-      for (let i = 0; i < COLS; i++) { const u = (i / (COLS - 1) * 2 - 1) * S.w; tEnd.push(impactT(u, S.layer) + 0.25); }
-      for (let j = 0; j < ROWS; j++) {
-        const s = j / (ROWS - 1);
-        for (let i = 0; i < COLS; i++) {
-          const uu = i / (COLS - 1) * 2 - 1, u = uu * S.w;
-          // dense rows over the brink, stretching out as the water accelerates
-          const tl = S.layer === 2 ? 0.35 : S.layer === 1 ? 0.0 : T0;
-          const t = tl + (tEnd[i] - tl) * Math.pow(s, 1.35);
-          const p = flowPoint(u, t, S.layer);
-          // keep clear of the rock: slide outwards where a column grazes the face
-          for (let n = 0; n < 40 && t > 0.1 && H(p[0], p[2]) > p[1] - 0.15 && t < tEnd[i] - 0.3; n++) p[0] += 0.25;
-          pos.push(p[0], p[1], p[2]);
-          const lateralM = (u * (HW + spread(Math.max(t, 0))));
-          w.push(t, lateralM, S.seed, 1 - Math.abs(uu));
-          k.push(S.dens, 0, S.layer === 3 ? 0.55 : S.layer === 0 ? 0.75 : 1.0, 0);
-          if (S.layer === 0 && j === ROWS - 1 && i % 3 === 1) impactPts.push([p[0], p[1], p[2]]);
+    for (const S of SOURCES) {
+      const COLS = S.hw > 3 ? 30 : 22, ROWS = 170;
+      const imp = [];
+      for (const L of SHEETS) {
+        const base = pos.length / 3;
+        const tEnd = [];
+        for (let i = 0; i < COLS; i++) { const u = (i / (COLS - 1) * 2 - 1) * L.w; tEnd.push(S.impactT(u, L.layer) + 0.25); }
+        for (let j = 0; j < ROWS; j++) {
+          const s = j / (ROWS - 1);
+          for (let i = 0; i < COLS; i++) {
+            const uu = i / (COLS - 1) * 2 - 1, u = uu * L.w;
+            const tl = L.layer === 2 ? (S.lake ? 0.35 : 0.1) : L.layer === 1 ? 0.0 : S.T0;
+            const t = tl + (tEnd[i] - tl) * Math.pow(s, 1.35);
+            const p = S.point(u, t, L.layer);
+            for (let n = 0; n < 40 && t > 0.1 && H(p[0], p[2]) > p[1] - 0.15 && t < tEnd[i] - 0.3; n++) p[0] += 0.25;
+            pos.push(p[0], p[1], p[2]);
+            w.push(t, u * (S.hw + S.sp(Math.max(t, 0))) + S.seed * 40, L.seed + S.seed, 1 - Math.abs(uu));
+            k.push(L.dens * S.dens, 0, L.layer === 3 ? 0.55 : L.layer === 0 ? 0.75 : 1.0, 0);
+            if (L.layer === 0 && j === ROWS - 1 && i % 2 === 1) imp.push([p[0], p[1], p[2]]);
+          }
         }
+        grid(COLS, ROWS, idx, base);
       }
-      grid(COLS, ROWS, idx, base);
+      const lo = Math.min(...imp.map((p) => p[1]));
+      impacts.set(S.name, imp.filter((p) => p[1] < lo + 12));
     }
     geos.push({ g: build(pos, w, k, idx), order: 2 });
   }
 
-  // horsetail jets peeling off the curtain: real tubes with their own trajectories
+  // tubes: horsetail jets peeling off the curtains, and the seeps along the bedding plane
+  const seeps = [];
   {
     const pos = [], w = [], k = [], idx = [];
-    const SEG = 8, ROWS = 110;
-    for (let jn = 0; jn < 6; jn++) {
-      const side = jn % 2 ? 1 : -1;
-      const u = side * (0.5 + rnd() * 0.9);
-      const layer = 4 + jn, t0 = 0.25 + rnd() * 1.2;
-      const r0 = 0.1 + rnd() * 0.18, kick = 0.3 + rnd() * 0.9, seed = rnd();
-      const te = impactT(u, 0) + 0.2;
+    const SEG = 8, ROWS = 100;
+    const tube = (path, t0, te, r0, seed, id, wobble) => {
       const base = pos.length / 3;
       for (let j = 0; j < ROWS; j++) {
-        const s = j / (ROWS - 1), t = t0 + (te - t0) * Math.pow(s, 1.25);
-        const p = flowPoint(u, t, 0);
-        const dt = t - t0; p[0] += kick * dt * 0.5 + 0.4; p[2] += side * dt * (0.15 + 0.25 * seed);
+        const s = j / (ROWS - 1), t = t0 + (te - t0) * Math.pow(s, 1.25), dt = t - t0;
+        const p = path(t);
         const r = r0 * (0.4 + 0.6 * Math.min(1, dt * 2)) * (1 + 0.18 * dt);
         for (let i = 0; i < SEG; i++) {
           const a = i / (SEG - 1) * Math.PI * 2;
           pos.push(p[0] + Math.cos(a) * r, p[1], p[2] + Math.sin(a) * r);
-          w.push(t, a * r * 1.2 + jn * 7.3, seed, Math.min(1, dt * 3) * (1 - 0.6 * Math.pow(s, 4)));
+          w.push(t, a * r * 1.2 + id * 7.3, seed, Math.min(1, dt * 3 + wobble) * (1 - 0.6 * Math.pow(s, 4)));
           k.push(0.85, 0, 1.0, 1);
         }
       }
       grid(SEG, ROWS, idx, base);
+    };
+    let id = 0;
+    for (const S of SOURCES) {
+      const n = S.name === 'spring' ? 8 : S.lake ? 5 : 4;
+      for (let jn = 0; jn < n; jn++) {
+        const side = jn % 2 ? 1 : -1, u = side * (0.5 + rnd() * 0.9);
+        const t0 = 0.2 + rnd() * (S.lake ? 1.2 : 0.8);
+        const r0 = (S.lake ? 0.1 : 0.18) + rnd() * (S.lake ? 0.18 : 0.35), kick = 0.3 + rnd() * 0.9, seed = rnd();
+        const te = S.impactT(u, 0) + 0.2;
+        tube((t) => { const p = S.point(u, t, 0); const dt = t - t0; p[0] += kick * dt * 0.5 + 0.4; p[2] += side * dt * (0.15 + 0.25 * seed); return p; }, t0, te, r0, seed, id++, 0);
+      }
+    }
+    // seeps: dozens of small spouts along the same bedding plane, clinging to the wall as they fall (白糸)
+    const busy = (z) => SOURCES.some((S) => Math.abs(z - S.zc) < S.hw + 2.5);
+    for (let z = -44; z <= 42; z += 1.6 + rnd() * 2.6) {
+      if (busy(z) || rnd() < 0.18) continue;
+      const y0 = SPRING_Y + 1.5 + 2.5 * snoise(z * 0.08, 5.1) + rnd() * 1.2;
+      const lx = cliffX(y0, z) - 0.1, v0 = 0.4 + rnd() * 1.5, vt = 9 + rnd() * 5, drift = (rnd() - 0.5) * 0.25;
+      const fy = (t) => (vt * vt / G) * Math.log(Math.cosh(G * t / vt));
+      const path = (t) => {
+        const p = [lx + v0 * t, y0 - fy(t), z + drift * t * t];
+        // a slow seep cannot leave the wall: it slides down it
+        for (let m = 0; m < 30 && H(p[0], p[2]) > p[1] - 0.3; m++) p[0] += 0.3;
+        return p;
+      };
+      let te = 0.5; { for (; te < 9; te += 0.05) { const p = path(te); if (H(p[0] - 1.5, p[2]) < p[1] - 1 && H(p[0] + 1.0, p[2]) > p[1] - 0.3 && te > 2) break; if (p[1] < 1262) break; } }
+      seeps.push({ z, y0, x: lx });
+      tube(path, 0, te, 0.08 + rnd() * 0.22, rnd(), id++, 0.3);
     }
     geos.push({ g: build(pos, w, k, idx), order: 3 });
   }
 
-  { const lo = Math.min(...impactPts.map((p) => p[1])); impactPts = impactPts.filter((p) => p[1] < lo + 12); }
-  // wet rock film behind the curtain: dark sheen and trickling glints
+  const allImpacts = [...impacts.values()].flat();
+  const mainImpact = impacts.get('spring');
+  const yLow = Math.min(...allImpacts.map((p) => p[1]));
+
+  // wet rock: below the spring line the whole wall glistens; above it only under the lake ribbon
   {
     const pos = [], w = [], k = [], idx = [];
-    const COLS = 40, ROWS = 90;
-    const yb = Math.min(...impactPts.map((p) => p[1])) - 4;
+    const COLS = 150, ROWS = 90;
+    const yb = yLow - 4;
     for (let j = 0; j < ROWS; j++) {
       const y = LAKE.y - 0.6 - (LAKE.y - 0.6 - yb) * (j / (ROWS - 1));
+      const below = y < SPRING_Y + 2.5;
       for (let i = 0; i < COLS; i++) {
-        const uu = i / (COLS - 1) * 2 - 1, f = (LAKE.y - y) / 100;
-        const z = ZC + uu * (HW + 0.8 + f * 5);
-        let x = OUTLET_X - 6; while (x < OUTLET_X + 40 && H(x, z) > y) x += 0.2;
+        const uu = i / (COLS - 1) * 2 - 1, z = uu * 46;
+        const x = cliffX(y, z);
         pos.push(x + 0.3, y, z);
-        w.push(-y / 3, uu * (HW + 0.8 + f * 5), 0.5, 1 - Math.abs(uu));
+        const nearLake = Math.max(0, 1 - Math.abs(z - lakeSrc.zc) / (lakeSrc.hw + 0.8 + (LAKE.y - y) / 20));
+        // wet where water actually runs: around each spring and seep, widening as the spray spreads downwards
+        const dy = Math.max(0, SPRING_Y + 2 - y);
+        let wb = 0;
+        for (const S of SOURCES) if (!S.lake) wb = Math.max(wb, Math.exp(-(((z - S.zc) / (S.hw + 2 + dy * 0.12)) ** 2)));
+        for (const q of seeps) wb = Math.max(wb, 0.7 * Math.exp(-(((z - q.z) / (1.2 + dy * 0.05)) ** 2)));
+        wb *= Math.min(1, dy / 14) * (0.75 + 0.25 * snoise(z * 0.2, y * 0.05));
+        const wv = Math.max(nearLake, wb);
+        w.push(-y / 3, z, 0.5, wv);
         k.push(1, 3, 0.5, 0);
       }
     }
@@ -175,39 +228,55 @@ export async function setup(ctx) {
     geos.push({ g: build(pos, w, k, idx), order: 1 });
   }
 
-  // runoff: follow the steepest descent from the impact down the talus and the gorge floor
+  // dark cave mouths the springs burst from
   {
-    const ic = impactPts.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]).map((v) => v / impactPts.length);
+    const pos = [], w = [], k = [], idx = [];
+    for (const S of SOURCES) {
+      if (S.lake) continue;
+      const base = pos.length / 3, C = 12, R = 6;
+      const hwM = S.hw + 1.4, hh = 0.75 * S.thick + 0.9;
+      for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) {
+        const u = i / (C - 1) * 2 - 1, v = j / (R - 1) * 2 - 1;
+        const z = S.zc + u * hwM, y = S.y0 + 0.2 + v * hh;
+        pos.push(cliffX(y, z) + 0.5, y, z);
+        w.push(0, u, v, 0); k.push(1, 4, 0, 0);
+      }
+      grid(C, R, idx, base);
+    }
+    geos.push({ g: build(pos, w, k, idx), order: 1.2 });
+  }
+
+  // runoff: the springs and the lake ribbon join into one torrent down the talus and the gorge floor
+  {
+    const ic = mainImpact.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]).map((v) => v / mainImpact.length);
     const path = [];
     let x = ic[0] + 1, z = ic[2], dx = 1, dz = 0, s = 0;
-    for (let i = 0; i < 260; i++) {
-      const e = 1.5, gx = (H(x + e, z) - H(x - e, z)) / (2 * e), gz = (H(x, z + e) - H(x, z - e)) / (2 * e), gl = Math.hypot(gx, gz) + 1e-6;
+    for (let i = 0; i < 300; i++) {
+      const e = 2.5, gx = (H(x + e, z) - H(x - e, z)) / (2 * e), gz = (H(x, z + e) - H(x, z - e)) / (2 * e), gl = Math.hypot(gx, gz) + 1e-6;
       path.push({ x, z, s, slope: gl, dx, dz });
       if (H(x, z) < 1212) break; // well inside the cloud sea
-      dx = dx * 0.82 - gx / gl * 0.18; dz = dz * 0.82 - gz / gl * 0.18; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
+      dx = dx * 0.85 - gx / gl * 0.15; dz = dz * 0.85 - gz / gl * 0.15; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
       x += dx * 0.5; z += dz * 0.5; s += 0.5;
     }
-    // smooth the course so the ribbon does not kink
-    for (let it = 0; it < 14; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
+    for (let it = 0; it < 20; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
     const pos = [], w = [], k = [], idx = [];
-    const COLS = 16, tImp = impactT(0, 0);
+    const COLS = 22, tImp = SOURCES[1].impactT(0, 0);
     for (let j = 0; j < path.length; j++) {
       const P = path[j], Q = path[Math.min(path.length - 1, j + 1)], R = path[Math.max(0, j - 1)];
       let tx = Q.x - R.x, tz = Q.z - R.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      const width = 2.6 * Math.exp(-P.s / 8) + 1.5 + 0.35 * snoise(P.s * 0.05, 3.3);
+      // ~30 m³/s: a torrent 8–12 m wide, spreading into a boil of foam right under the falls
+      const width = 9 * Math.exp(-P.s / 12) + 4.5 + 0.8 * snoise(P.s * 0.05, 3.3);
       const sl = path.slice(Math.max(0, j - 6), j + 7).reduce((a, q) => a + q.slope, 0) / Math.min(13, path.length);
       for (let i = 0; i < COLS; i++) {
         const uu = i / (COLS - 1) * 2 - 1;
         const px = P.x - tz * uu * width, pz = P.z + tx * uu * width;
-        // sit in the channel: never higher than the bed under the centreline
         const hc = H(P.x, P.z), hp = H(px, pz);
-        // the water pools in the channel: banks that rise above it stay dry
-        const y = hp + 0.3 + 0.9 * Math.min(1, sl);
+        // ~1 m deep: the surface lies level across the channel and fills the V of the gorge floor
+        const y = Math.min(hc + 1.1, hp + 0.5) + 0.8 * Math.min(1, sl);
         pos.push(px, y, pz);
-        const bank = Math.max(0, Math.min(1, 1 - (Math.abs(hp - hc) - 1.5) / 1.5));
-        // speed ~ 7 m/s on the talus, slower on the floor
-        w.push(tImp + P.s / (3 + 5 * Math.min(1, sl)), uu * width, 0.33, (1 - Math.abs(uu)) * bank * Math.min(1, P.s / 8));
-        k.push(1, 2, Math.min(1, sl * 1.2) + Math.max(0, 1 - P.s / 18), 0);
+        const bank = 1;
+        w.push(tImp + P.s / (3.5 + 5 * Math.min(1, sl)), uu * width, 0.33, (1 - Math.abs(uu)) * bank * Math.min(1, P.s / 6 + 0.2));
+        k.push(1, 2, Math.min(1, 0.55 + sl * 1.5) + Math.max(0, 1 - P.s / 25), 0); // a steep torrent is whitewater all the way
       }
     }
     grid(COLS, path.length, idx, 0);
@@ -243,6 +312,16 @@ export async function setup(ctx) {
         float sh = terrainShadow(vWP + vec3(0., 1.5, 0.));
         float tt = vW.x, U = vW.y, s = vW.z*17.3;
         float T = tt - time;                    // material coordinate: moves with the water
+        if (kind > 3.5) {
+          // cave mouth: a ragged dark opening with a wet, glinting lip
+          float ang = atan(vW.z, vW.y);
+          float r = length(vec2(vW.y, vW.z*1.1)) + (vnoise2(vec2(ang*2.5 + vWP.z*0.1, 1.7)) - 0.5)*0.35;
+          float a = smoothstep(1.0, 0.72, r) * 0.93;
+          float rim = smoothstep(0.6, 0.85, r) * smoothstep(1.0, 0.85, r);
+          vec3 col = vec3(0.004, 0.005, 0.006) + ambientAt(N, 0.6)*0.05*rim + sunCol*sh*0.04*rim;
+          gl_FragColor = vec4(col*a*soft, a*soft);
+          return;
+        }
         if (kind > 2.5) {
           // wet rock: darkening film with thin trickles catching the sky
           float edge = smoothstep(0.0, 0.45, vW.w + 0.25*(vnoise2(vec2(U*0.3, vWP.y*0.05)) - 0.5));
@@ -250,7 +329,7 @@ export async function setup(ctx) {
           float glint = smoothstep(0.35, 0.7, tr);
           float fr = 0.04 + 0.96*pow(1. - abs(dot(N, -V)), 5.);
           vec3 refl = skyAt(reflect(V, N));
-          float a = 0.38*edge*smoothstep(0.0, 3.0, ${(LAKE.y - 1).toFixed(1)} - vWP.y);
+          float a = 0.26*edge*smoothstep(0.0, 3.0, ${(LAKE.y - 1).toFixed(1)} - vWP.y);
           gl_FragColor = vec4(refl*(fr*0.8 + 0.1)*glint*edge*0.6*soft, a*soft);
           return;
         }
@@ -292,7 +371,7 @@ export async function setup(ctx) {
         if (a < 0.004) discard;
         // lighting: multiply-scattered foam (wrap diffuse) + sky; glassy water (Fresnel sky + sun glint)
         vec3 L = sunDir;
-        float occl = mix(0.55, 0.95, vK.z) * (ground > 0.5 ? 0.85 : 1.0);
+        float occl = ground > 0.5 ? 1.15 : mix(0.55, 0.95, vK.z);
         vec3 amb = ambientAt(N, occl);
         float wrap = pow(clamp(dot(N, L)*0.5 + 0.5, 0., 1.), 1.6);
         float back = pow(max(dot(V, L), 0.), 5.0) * (1.0 - dens*0.6);
@@ -310,20 +389,22 @@ export async function setup(ctx) {
   const meshes = geos.sort((a, b) => a.order - b.order).map(({ g }, i) => { const m = new THREE.Mesh(g, waterMat); m.frustumCulled = false; m.renderOrder = 10 + i; fxScene.add(m); return m; });
 
   // ---------- mist: camera-facing puffs billowing out of the impact ----------
-  const MN = 520;
+  const MN = 900;
+  const pickSrc = (r) => (r < 0.8 ? SOURCES[1] : SOURCES[2]);
   const quad = new THREE.InstancedBufferGeometry();
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   quad.setIndex([0, 1, 2, 0, 2, 3]);
   const sp = new Float32Array(MN * 3), ve = new Float32Array(MN * 3), sd = new Float32Array(MN * 4);
   for (let i = 0; i < MN; i++) {
     let p;
-    if (i < MN * 0.45) p = impactPts[Math.floor(rnd() * impactPts.length)];
-    else { const t = 2.5 + rnd() * (impactT(0, 0) - 2.5); p = flowPoint((rnd() * 2 - 1) * 0.95, t, 1); }
+    const S = pickSrc(rnd());
+    if (i < MN * 0.6 || S.lake) { const imp = impacts.get(S.name); p = imp[Math.floor(rnd() * imp.length)]; }
+    else { const t0 = S.lake ? 2.5 : 1.0; const t = t0 + rnd() * (S.impactT(0, 0) - t0); p = S.point((rnd() * 2 - 1) * 0.95, t, 1); }
     sp[i * 3] = p[0] + 1; sp[i * 3 + 1] = p[1] + 1; sp[i * 3 + 2] = p[2];
     const a = (rnd() - 0.5) * 2.6;
-    const spd = 1.5 + rnd() * 4;
-    ve[i * 3] = Math.cos(a) * spd; ve[i * 3 + 1] = 1 + rnd() * 3; ve[i * 3 + 2] = Math.sin(a) * spd;
-    sd[i * 4] = rnd(); sd[i * 4 + 1] = rnd(); sd[i * 4 + 2] = rnd(); sd[i * 4 + 3] = i < MN * 0.45 ? 0 : 1;
+    const spd = 2 + rnd() * 6;
+    ve[i * 3] = Math.cos(a) * spd; ve[i * 3 + 1] = 2 + rnd() * 7; ve[i * 3 + 2] = Math.sin(a) * spd;
+    sd[i * 4] = rnd(); sd[i * 4 + 1] = rnd(); sd[i * 4 + 2] = rnd(); sd[i * 4 + 3] = i < MN * 0.6 ? 0 : 1;
   }
   quad.setAttribute('aSpawn', new THREE.InstancedBufferAttribute(sp, 3));
   quad.setAttribute('aVel', new THREE.InstancedBufferAttribute(ve, 3));
@@ -336,13 +417,13 @@ export async function setup(ctx) {
       attribute vec3 aSpawn; attribute vec3 aVel; attribute vec4 aSeed;
       varying vec2 vQ; varying float vA; varying float vLit; varying float vZ; varying vec3 vWP; varying float vSeed;
       void main(){
-        float life = mix(5.0, 10.0, aSeed.x) * (aSeed.w > 0.5 ? 0.7 : 1.0);
+        float life = mix(6.0, 13.0, aSeed.x) * (aSeed.w > 0.5 ? 0.7 : 1.0);
         float age = mod(time + aSeed.y*37.0, life), u = age/life;
         float k = 0.85;
         vec3 p = aSpawn + aVel*(1.0 - exp(-k*age))/k;
         p += vec3(0.9, 0.0, 0.25)*age + vec3(0., 1.0, 0.)*age*(0.5 + aSeed.z);          // breeze down the gorge, buoyancy
         if (aSeed.w > 0.5) p.y -= age*(3.0 + age*0.6);                                               // curtain spray sinks with the fall
-        float size = mix(1.5, 8.0, sqrt(u)) * (0.6 + 0.8*aSeed.z) * (aSeed.w > 0.5 ? 0.6 : 1.0);
+        float size = mix(2.5, 15.0, sqrt(u)) * (0.6 + 0.8*aSeed.z) * (aSeed.w > 0.5 ? 0.6 : 1.0);
         vec3 toC = normalize(camP - p);
         vec3 rt = normalize(cross(vec3(0., 1., 0.), toC)), up = cross(toC, rt);
         float rot = aSeed.x*6.28 + age*0.15*(aSeed.z - 0.5);
@@ -363,7 +444,7 @@ export async function setup(ctx) {
         float soft = clamp((sceneDist() - vZ)*0.25, 0., 1.);
         float n = fbm2(vQ*2.3 + vSeed*31.0 + time*0.08, 4);
         float m = clamp(n*1.6 - r*r*1.1 + 0.05, 0., 1.);
-        float a = vA * m*m * 0.42 * soft;
+        float a = vA * m*m * 0.2 * soft;
         if (a < 0.002) discard;
         vec3 V = normalize(vWP - camP);
         float g = 0.6, c = dot(V, sunDir);
@@ -377,17 +458,18 @@ export async function setup(ctx) {
   const mist = new THREE.Mesh(quad, mistMat); mist.frustumCulled = false; mist.renderOrder = 30; fxScene.add(mist);
 
   // ---------- droplets flung from the curtain ----------
-  const DN = 1000;
+  const DN = 1600;
   const dg = new THREE.BufferGeometry();
   const dsp = new Float32Array(DN * 3), dve = new Float32Array(DN * 3), dsd = new Float32Array(DN * 2);
   for (let i = 0; i < DN; i++) {
     const edgeBias = rnd() < 0.5;
     const u = edgeBias ? Math.sign(rnd() - 0.5) * (0.75 + rnd() * 0.3) : rnd() * 2 - 1;
-    const tImp = impactT(u, 0);
+    const S = pickSrc(rnd());
+    const tImp = S.impactT(u, 0);
     const near = rnd() < 0.35; // a share bursts up out of the impact
-    const t = near ? tImp - 0.05 : 0.4 + rnd() * (tImp - 0.6);
-    const p = flowPoint(u, t, 2);
-    const vy = -fallV(t);
+    const t = near ? tImp - 0.05 : 0.3 + rnd() * (tImp - 0.5);
+    const p = S.point(u, t, 2);
+    const vy = -S.fallV(t);
     dsp.set(p, i * 3);
     if (near) { const a = rnd() * Math.PI * 2; dve.set([3 + Math.cos(a) * 4 + rnd() * 3, 4 + rnd() * 8, Math.sin(a) * 6], i * 3); }
     else dve.set([1 + rnd() * 3.5, vy * (0.6 + rnd() * 0.3) + rnd() * 2, (rnd() - 0.5) * 3 + u * 1.5], i * 3);
@@ -428,7 +510,7 @@ export async function setup(ctx) {
   // the old painted ribbon and its spray give way to this one
   if (ctx.waterfall) ctx.waterfall.visible = false;
   if (ctx.fxSpray) ctx.fxSpray.visible = false;
-  ctx.waterfall3d = { meshes, mist, drops, impact: impactPts, lip: [lipX(ZC), TOP, ZC], halfWidth: HW };
+  ctx.waterfall3d = { meshes, mist, drops, sources: SOURCES.map((S) => ({ name: S.name, x: S.lipAt(S.zc), y: S.y0, z: S.zc, hw: S.hw })), impact: mainImpact, seeps: seeps.length };
 
   window.registerExtra({
     update(t) { uni.time.value = t; uni.camP.value.copy(ctx.camera.position); },

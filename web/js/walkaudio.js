@@ -80,10 +80,11 @@ export class WalkAudio {
       const h = ac.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = hpF; const gn = ac.createGain(); gn.gain.value = g;
       s.connect(l).connect(h).connect(gn).connect(panner(x, y, z, 28, 1.1)).connect(this.sfx);
     };
-    wf(OUTLET_X + 14, LAKE.y - 80, LAKE.z, 1400, 60, 1.1, 1.0);
-    wf(OUTLET_X + 2, LAKE.y - 4, LAKE.z, 5200, 900, 0.35, 0.97);
+    wf(OUTLET_X + 14, LAKE.y - 125, LAKE.z - 17, 1400, 60, 1.3, 1.0); // the springs' plunge
+    wf(OUTLET_X + 2, LAKE.y - 4, LAKE.z, 5200, 900, 0.2, 0.97); // the thin lake ribbon at its brink
+    wf(OUTLET_X + 6, LAKE.y - 38, LAKE.z - 17, 3000, 300, 0.6, 0.98); // the jet bursting from the cave
     const pool = loopSrc(brown, 0.8); const pg = ac.createGain(); pg.gain.value = 1.2;
-    pool.connect(pg).connect(panner(OUTLET_X + 18, LAKE.y - 92, LAKE.z, 40, 1)).connect(this.sfx);
+    pool.connect(pg).connect(panner(OUTLET_X + 18, LAKE.y - 125, LAKE.z - 17, 40, 1)).connect(this.sfx);
 
     // lake: soft lapping that follows the nearest shore point
     const lk = loopSrc(pink, 0.6); this.lakeBP = ac.createBiquadFilter(); this.lakeBP.type = 'bandpass'; this.lakeBP.frequency.value = 520; this.lakeBP.Q.value = 1.4;
