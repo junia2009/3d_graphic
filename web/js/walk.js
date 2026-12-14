@@ -563,8 +563,8 @@ async function init() {
     // HUD timers, place names
     if (hudT > 0 && (hudT -= dt) <= 0) $('hud').classList.remove('show');
     const pn = places(P);
-    if (pn !== placeName) { placeName = pn; placeT = pn ? 3.5 : 0; const el = $('place'); if (pn) { el.textContent = pn; el.classList.add('show'); } else el.classList.remove('show'); }
-    if (placeT > 0 && (placeT -= dt) <= 0) $('place').classList.remove('show');
+    if (pn !== placeName) { placeName = pn; placeT = pn ? 4 : 0; const el = $('place'); el.classList.remove('dim'); if (pn) { el.textContent = pn; el.classList.add('show'); } else el.classList.remove('show'); }
+    if (placeT > 0 && (placeT -= dt) <= 0) $('place').classList.add('dim');   // stays readable while you are there
 
     // dynamic resolution: keep the frame rate smooth
     fpsAcc += dt; fpsN++; fpsT += dt;

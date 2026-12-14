@@ -437,7 +437,7 @@ export async function setup(ctx) {
     for (const g of parts) S.m(g, 0, gy, 0, toSummit, 0.7 + 0.2 * rnd());
     cyls.push([hx, hz, 0.35, gy, gy + 2]);
   }
-  places.push(...HERMS.map(([x, z]) => ({ name: 'ヘルメスの道標', x, z, r: 3 })));
+  places.push(...HERMS.map(([x, z]) => ({ name: 'ヘルメスの道標', x, z, r: 6 })));
 
   // ---------- meshes ----------
   const marbleMesh = new THREE.Mesh(mergeGeometries(marble), createMarbleMaterial(td, ctx));
