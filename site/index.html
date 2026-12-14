@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OLYMPUS — コードだけで作ったオリンポス山の空撮映像</title>
-<meta name="description" content="Three.js / WebGL / GLSL / Python / FFmpeg のみで、地形・雲・水・神殿・音楽まですべてプロシージャルに生成した 24 秒のシネマティック映像。">
+<meta name="description" content="Three.js / WebGL / GLSL / Python / FFmpeg のみで、地形・雲・水・神々の聖域・冥界・音楽まですべてプロシージャルに生成した 90 秒のシネマティック映像。">
 <meta property="og:title" content="OLYMPUS — generated entirely from code">
 <meta property="og:description" content="Every mountain, cloud, column and sound — generated from code.">
-<meta property="og:image" content="media/poster.jpg">
+<meta property="og:image" content="media/film_poster.jpg">
 <meta property="og:type" content="video.other">
 <meta name="theme-color" content="#0b0a08">
 <link rel="manifest" href="manifest.webmanifest">
@@ -92,40 +92,45 @@
 </head>
 <body>
 <header class="wrap">
-  <div class="eyebrow">A procedural film · 24 seconds</div>
+  <div class="eyebrow">A procedural film · 90 seconds</div>
   <h1>OLYMPUS</h1>
-  <p class="sub">Every mountain, cloud, column and sound — generated from code</p>
+  <p class="sub">Every mountain, god, river of the dead and sound — generated from code</p>
   <div class="meander" aria-hidden="true"></div>
 </header>
 
 <main class="wrap">
   <div class="player">
-    <video id="film" controls playsinline preload="metadata" poster="media/poster.jpg">
-      <source src="media/OLYMPUS_1080p.mp4" type="video/mp4" media="(min-width: 900px)">
-      <source src="media/OLYMPUS_720p.mp4" type="video/mp4">
+    <video id="film" controls playsinline preload="metadata" poster="media/film_poster.jpg">
+      <source src="media/OLYMPUS_film_1080p.mp4" type="video/mp4" media="(min-width: 900px)">
+      <source src="media/OLYMPUS_film_720p.mp4" type="video/mp4">
       お使いのブラウザは動画の再生に対応していません。
     </video>
   </div>
   <a class="walk" href="walk/">
     <span class="walk-k">Interactive</span>
     <span class="walk-t">山頂を歩いてみる</span>
-    <span class="walk-d">この映像の世界をブラウザでリアルタイムに散策できます。神殿の中へ、湖のほとりへ、雲海の上へ。ホーム画面に追加すれば、アプリとしてオフラインでも遊べます。</span>
+    <span class="walk-d">この映像の世界をブラウザでリアルタイムに散策できます。神殿の中へ、ポセイドンの巨像へ、洞穴から冥界へ。ホーム画面に追加すれば、アプリとしてオフラインでも遊べます。</span>
   </a>
   <p class="dl">
-    <a href="media/OLYMPUS_1080p.mp4" download>1080p をダウンロード（43MB）</a>
-    <a href="media/OLYMPUS_720p.mp4" download>スマートフォン用 720p（10MB）</a>
+    <a href="media/OLYMPUS_film_1080p.mp4" download>1080p をダウンロード（@SIZE1080@）</a>
+    <a href="media/OLYMPUS_film_720p.mp4" download>スマートフォン用 720p（@SIZE720@）</a>
+    <a href="media/OLYMPUS_1080p.mp4">初版（24 秒）</a>
     <a href="https://github.com/junia2009/3d_graphic">ソースコード</a>
   </p>
 
   <section>
-    <h2>コードだけで作った、神々の山</h2>
-    <p class="lead">外部の画像・映像・3D モデル・音源、画像生成 AI は一切使っていません。地形も雲も水も神殿も、音楽と効果音も、すべてプログラムで生成しています。</p>
+    <h2>コードだけで作った、神々の山と冥界</h2>
+    <p class="lead">外部の画像・映像・3D モデル・音源、画像生成 AI は一切使っていません。地形も雲も水も神殿も神々の像も、音楽と効果音も、すべてプログラムで生成しています。</p>
     <div class="timeline">
-      <div><b>0–4s</b><span>雲海に浮かぶオリンポスへ。遠雷が光り、鷲が横切る。</span></div>
-      <div><b>4–10s</b><span>断崖へ急降下し、滝に沿って上昇、湖面すれすれを滑空。</span></div>
-      <div><b>10–17s</b><span>崖の縁を越えて神域へ。聖火台を抜け、列柱の回廊をくぐり、神殿を周回。</span></div>
-      <div><b>17–22s</b><span>上昇しながら引いて全景へ。ΟΛΥΜΠΟΣ のタイトル。</span></div>
-      <div><b>22–24s</b><span>エンドカード。音楽の残響が余韻として残る。</span></div>
+      <div><b>0–7s</b><span>夕陽の雲海に浮かぶオリンポスへ。遠雷が光り、鷲が舞う。</span></div>
+      <div><b>7–17s</b><span>断崖へ急降下し、滝に沿って上昇。湖面すれすれに、ポセイドンの青銅の巨像を巡る。</span></div>
+      <div><b>17–27s</b><span>海と大地の神の神殿へ。大階段を駆け上がり、破風の黄金の三叉槍を越えて湖を戻る。</span></div>
+      <div><b>27–35s</b><span>崖を駆け上がって聖火台とゼウスの神殿へ。列柱の回廊をすり抜け、太陽の中へ。</span></div>
+      <div><b>35–47s</b><span>ヘパイストスの鍛冶場、ヘラの神殿、アテナの像。山腹の神々の聖域を巡る。</span></div>
+      <div><b>47–54s</b><span>青い炎の石柱の間を抜け、島の洞穴から冥界へ降りていく。</span></div>
+      <div><b>54–70s</b><span>ハデスの国。赤く燃える岩の天蓋、ステュクスを渡るカロンの舟、三つ首のケルベロスと冥府の門。</span></div>
+      <div><b>70–81s</b><span>亡霊の漂うアスフォデロスの野を越え、宮殿の奥のハデスとペルセポネの玉座へ。</span></div>
+      <div><b>81–90s</b><span>地上の光へ戻り、雲海の上の全景。ΟΛΥΜΠΟΣ のタイトルとエンドカード。</span></div>
     </div>
   </section>
 
@@ -133,18 +138,13 @@
     <h2>Stills</h2>
     <p class="lead">完成フレームから抜き出した 1920×1080 の静止画。クリックで拡大します。</p>
     <div class="gallery">
-      <figure><img src="media/olympus_0040.jpg" alt="雲海に浮かぶオリンポスの島" loading="lazy"><figcaption>雲海の島</figcaption></figure>
-      <figure><img src="media/olympus_0150.jpg" alt="断崖を落ちる滝に沿って上昇するカメラ" loading="lazy"><figcaption>滝に沿って上昇</figcaption></figure>
-      <figure><img src="media/olympus_0245.jpg" alt="崖の縁を越え神殿と聖火台が現れる" loading="lazy"><figcaption>神域への到達</figcaption></figure>
-      <figure><img src="media/olympus_0290.jpg" alt="神殿の列柱回廊と格天井" loading="lazy"><figcaption>列柱の回廊</figcaption></figure>
-      <figure><img src="media/olympus_0350.jpg" alt="夕陽を浴びる大理石の神殿" loading="lazy"><figcaption>神殿の周回</figcaption></figure>
-      <figure><img src="media/olympus_0470.jpg" alt="雲海の上の全景とタイトル" loading="lazy"><figcaption>タイトル</figcaption></figure>
+@STILLS@
     </div>
   </section>
 
   <section>
     <h2>How it was made</h2>
-    <p class="lead">GPU のないマシンで、ヘッドレス Chromium の WebGL2 を使って 1 フレームずつ描画しました（平均 8.7 秒／フレーム、全 576 フレームで約 84 分）。</p>
+    <p class="lead">GPU のないマシンで、ヘッドレス Chromium の WebGL2 を使って 1 フレームずつ描画しました（全 2160 フレーム。4 本並列で @RENDERTIME@）。</p>
     <div class="cols">
       <div><h3>地形</h3><p>ドメインワープしたリッジノイズに石灰岩の段丘を重ね、15 万滴の水滴による侵食シミュレーションで谷筋を刻んだ高さマップ。太陽の地平線シャドウと AO も事前に焼き込んでいます。</p></div>
       <div><h3>大気と雲</h3><p>物理ベースの Nishita 散乱で空を生成。雲海は Perlin-Worley ノイズのボリュームをレイマーチし、多重散乱の近似と地形の影を反映。高さフォグと光芒も加えています。</p></div>
@@ -152,14 +152,15 @@
       <div><h3>神殿</h3><p>エンタシスと縦溝を持つ 13×6 本の円柱、トリグリフとメトープ、格天井、破風、アクロテリオン。大理石の石目・汚れ・苔・彩色の名残までプロシージャルに表現。</p></div>
       <div><h3>生命と効果</h3><p>翼を羽ばたかせる鷲と鳩の群れ、風に揺れる 5 万株の草と糸杉。聖火台の炎はボリュームのレイマーチで描き、火の粉・煙・塵・水しぶき・稲妻を重ねています。</p></div>
       <div><h3>散策モード</h3><p>同じ地形・神殿・大気・水のシェーダーを、そのままリアルタイムで描画。侵食や影の重い計算は事前に済ませて配信し、一人称の歩行と飛行、当たり判定、プレイヤーの周りを追う草原、空間オーディオを加えています。</p></div>
-      <div><h3>音</h3><p>Python で全音を合成。竪琴（Karplus-Strong）、合唱、弦、金管、ティンパニの音楽に、風・滝・炎・雷・鷲の声を重ね、カメラの位置に合わせて定位と距離感を変えています。</p></div>
+      <div><h3>神々の像と冥界</h3><p>ポセイドン、ハデス、ペルセポネ、カロン、ケルベロスの像は、丸めた円錐・楕円体・箱を滑らかに結合した距離関数をサーフェスネッツでメッシュ化。冥界は岩の天蓋、黒い河、溶岩の河、7000 本のアスフォデロスと漂う亡霊で構成しています。</p></div>
+      <div><h3>音</h3><p>Python で全音を合成。竪琴（Karplus-Strong）、合唱、弦、金管、ほら貝、ティンパニの音楽に、風・滝・炎・槌音・雷・鷲、ステュクスの水音、ケルベロスのうなり、亡霊のささやきを重ね、カメラの位置に合わせて定位と距離感を変えています。</p></div>
     </div>
   </section>
 
   <section>
     <h2>Specs</h2>
     <dl class="specs">
-      <dt>映像</dt><dd>1920×1080 / 24fps / 24.0 秒 / H.264</dd>
+      <dt>映像</dt><dd>1920×1080 / 24fps / 90.0 秒 / H.264</dd>
       <dt>音声</dt><dd>48kHz ステレオ / AAC / ピーク −1.0 dBFS、クリップなし</dd>
       <dt>カメラ</dt><dd>Catmull-Rom 軌道を平滑化し、衝突回避・横 G によるバンク・モーションブラーを付加</dd>
       <dt>仕上げ</dt><dd>ブルーム、レンズフレア、ACES トーンマップ、スプリットトーン、ビネット、フィルムグレイン</dd>

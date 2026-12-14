@@ -9,6 +9,10 @@ cp -r site/icons _site/
 cp out/OLYMPUS_web_1080p.mp4 _site/media/OLYMPUS_1080p.mp4
 cp out/OLYMPUS_mobile_720p.mp4 _site/media/OLYMPUS_720p.mp4
 cp out/stills/*.jpg _site/media/
+# the long film (90 s): main player on the page
+cp out/film/OLYMPUS_film_web_1080p.mp4 _site/media/OLYMPUS_film_1080p.mp4
+cp out/film/OLYMPUS_film_mobile_720p.mp4 _site/media/OLYMPUS_film_720p.mp4
+cp out/film/stills/*.jpg _site/media/
 # walk mode: pre-baked terrain, three.js runtime, sources and audio
 [ -f web/assets/terrain.bin.gz ] || node tools/bake_terrain.mjs web/assets/terrain.bin.gz
 ./tools/vendor.sh

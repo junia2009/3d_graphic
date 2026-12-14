@@ -2,6 +2,8 @@
 NaN-like artifacts (pure magenta/green pixels), frame-to-frame jumps, audio levels/clipping/clicks.
 
 usage: python3 tools/inspect_frames.py out/frames out/olympus_audio.wav > out/inspection_report.txt
+       python3 tools/inspect_frames.py FRAMES WAV COUNT DURATION DARK_OK CUTS   (the long film: frame count,
+       seconds, "a-b,..." spans in seconds where dark frames are intended, "t,..." times of the cuts)
 """
 import glob
 import os
@@ -11,9 +13,13 @@ from PIL import Image
 from scipy.io import wavfile
 
 frames_dir, wav = sys.argv[1], sys.argv[2]
+COUNT = int(sys.argv[3]) if len(sys.argv) > 3 else 576
+DUR = float(sys.argv[4]) if len(sys.argv) > 4 else 24.0
+DARK_OK = [tuple(map(float, r.split('-'))) for r in sys.argv[5].split(',')] if len(sys.argv) > 5 else [(22.0, 24.1)]
+CUTS = [float(c) for c in sys.argv[6].split(',')] if len(sys.argv) > 6 else []
 files = sorted(glob.glob(os.path.join(frames_dir, 'f_*.png')))
-print(f'frames found: {len(files)} (expected 576)')
-missing = [i for i in range(576) if not os.path.exists(os.path.join(frames_dir, f'f_{i:04d}.png'))]
+print(f'frames found: {len(files)} (expected {COUNT})')
+missing = [i for i in range(COUNT) if not os.path.exists(os.path.join(frames_dir, f'f_{i:04d}.png'))]
 print('missing:', missing if missing else 'none')
 prev = None
 issues = []
@@ -29,7 +35,8 @@ for f in files:
     crushed = np.mean(a.max(-1) < 0.01)
     weird = np.mean((a[..., 1] < 0.05) & (a[..., 0] > 0.9) & (a[..., 2] > 0.9))
     name = os.path.basename(f)
-    if L < 0.02 and int(name[2:6]) < 528:
+    ft = int(name[2:6]) / 24
+    if L < 0.02 and not any(a <= ft <= b for a, b in DARK_OK):
         issues.append(f'{name}: very dark (mean {L:.3f})')
     if clipped > 0.12:
         issues.append(f'{name}: {clipped*100:.1f}% clipped highlights')
@@ -37,7 +44,7 @@ for f in files:
         issues.append(f'{name}: magenta artifact pixels {weird*100:.2f}%')
     if prev is not None:
         d = np.abs(a - prev).mean()
-        if d > 0.25:
+        if d > 0.25 and not any(abs(ft - c) < 0.05 for c in CUTS):
             issues.append(f'{name}: abrupt change vs previous frame (mean abs diff {d:.3f})')
     prev = a
 lum = np.array(lum)
@@ -52,8 +59,9 @@ print(f'\naudio: {sr} Hz, {x.shape[1]} ch, {len(x)/sr:.3f} s, peak {np.abs(x).ma
       f'({20*np.log10(np.abs(x).max()):.2f} dBFS), rms {20*np.log10(np.sqrt(np.mean(x**2))):.1f} dBFS')
 print('clipped samples:', int(np.sum(np.abs(x) > 0.999)))
 print('NaN:', bool(np.isnan(x).any()))
-for a in range(0, 24, 2):
-    seg = x[a * sr:(a + 2) * sr]
-    print(f'  {a:2d}-{a+2:2d}s  rms {20*np.log10(np.sqrt(np.mean(seg**2))+1e-9):6.1f} dBFS  L/R balance {np.sqrt(np.mean(seg[:,0]**2))/(np.sqrt(np.mean(seg[:,1]**2))+1e-9):.2f}')
+for a in range(0, int(DUR), 2 if DUR <= 30 else 6):
+    w = 2 if DUR <= 30 else 6
+    seg = x[a * sr:(a + w) * sr]
+    print(f'  {a:2d}-{a+w:2d}s  rms {20*np.log10(np.sqrt(np.mean(seg**2))+1e-9):6.1f} dBFS  L/R balance {np.sqrt(np.mean(seg[:,0]**2))/(np.sqrt(np.mean(seg[:,1]**2))+1e-9):.2f}')
 tail = x[-int(0.5 * sr):]
 print(f'last 0.5 s rms {20*np.log10(np.sqrt(np.mean(tail**2))+1e-9):.1f} dBFS (reverb tail present)')
