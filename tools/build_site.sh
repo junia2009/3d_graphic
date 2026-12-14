@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -rf _site && mkdir -p _site/media _site/walk
 # film page
-cp site/index.html _site/
+cp site/index.html site/manifest.webmanifest site/pwa.js _site/
+cp -r site/icons _site/
 cp out/OLYMPUS_web_1080p.mp4 _site/media/OLYMPUS_1080p.mp4
 cp out/OLYMPUS_mobile_720p.mp4 _site/media/OLYMPUS_720p.mp4
 cp out/stills/*.jpg _site/media/
@@ -14,4 +15,6 @@ cp out/stills/*.jpg _site/media/
 cp web/walk.html _site/walk/index.html
 cp -r web/js web/assets web/vendor _site/walk/
 touch _site/.nojekyll
+# PWA: service worker with the precache list and a content-hash version
+node tools/make_sw.mjs _site
 du -sh _site _site/walk

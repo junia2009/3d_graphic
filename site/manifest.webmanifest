@@ -1,0 +1,24 @@
+{
+  "id": "./walk/",
+  "name": "OLYMPUS — 神々の山を、歩く",
+  "short_name": "OLYMPUS",
+  "description": "コードだけで生成したオリンポス山の山頂を、自由に歩いて巡るリアルタイム 3D 散策。オフラインでも遊べます。",
+  "lang": "ja",
+  "start_url": "./walk/",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#0b0a08",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "山頂を歩く", "url": "./walk/", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "映像作品を観る", "url": "./", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

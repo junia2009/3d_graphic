@@ -6,6 +6,14 @@
 <title>OLYMPUS — 散策モード</title>
 <meta name="description" content="コードだけで生成したオリンポス山の山頂を、ブラウザで自由に歩いて巡るリアルタイム 3D 散策モード。">
 <meta name="theme-color" content="#0b0a08">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="OLYMPUS">
+<script src="../pwa.js" defer></script>
 <style>
   :root { --gold: #c9a45c; --gold2: #e8cf94; --ink: #ece6da; --mute: #a59d8e; --line: rgba(232,207,148,.22);
     --serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Hiragino Mincho ProN", "Yu Mincho", serif;
@@ -42,6 +50,10 @@
   .seg button.on { background: rgba(232,207,148,.16); color: var(--gold2); }
   .foot { margin-top: 18px; font-size: 12px; color: var(--mute); }
   .foot a { color: var(--gold2); }
+  .pwa { margin-top: 12px; font-size: 12px; color: var(--mute); display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .pwa [hidden] { display: none !important; }
+  button.inst { font: 500 12px/1 var(--sans); letter-spacing: .12em; color: var(--gold2); background: transparent; border: 1px solid var(--line); padding: 8px 14px; cursor: pointer; }
+  button.inst:hover { background: rgba(232,207,148,.1); }
   #err { color: #f0a58a; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
 
   /* ---------- HUD ---------- */
@@ -124,6 +136,11 @@
     <div class="opts">
       <span>画質 <span class="seg" id="quality"><button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button></span></span>
       <span>音楽 <span class="seg" id="music"><button data-m="on" class="on">オン</button><button data-m="off">オフ</button></span></span>
+    </div>
+    <div class="pwa">
+      <button class="inst" data-install hidden>＋ アプリとしてインストール</button>
+      <span data-install-ios hidden>共有ボタン →「ホーム画面に追加」でアプリになります</span>
+      <span data-offline hidden></span>
     </div>
     <div class="foot">すべての地形・建物・光・音はコードで生成しています ／ <a href="../">映像作品に戻る</a></div>
   </div>
