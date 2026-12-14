@@ -15,9 +15,11 @@ const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in wi
 // maxH: internal render height (scaled further by the dynamic-resolution step); out: cap on the displayed
 // resolution, which the final pass reaches with a bicubic + contrast-adaptive-sharpening upscale
 const PRESETS = {
-  low: { maxH: 600, out: 1080, sharp: 0.55, samples: 0, shadow: 2048, tres: 640, grass: 0.35, near: [14, 0.5] },
-  mid: { maxH: 900, out: 1440, sharp: 0.45, samples: 2, shadow: 2048, tres: 900, grass: 0.7, near: [22, 0.42] },
-  high: { maxH: 1260, out: 2160, sharp: 0.35, samples: 4, shadow: 4096, tres: 1200, grass: 1.0, near: [28, 0.38] },
+  low: { maxH: 600, out: 1080, sharp: 0.6, samples: 0, shadow: 2048, tres: 640, grass: 0.35, near: [14, 0.5] },
+  mid: { maxH: 900, out: 1440, sharp: 0.55, samples: 2, shadow: 2048, tres: 900, grass: 0.7, near: [22, 0.42] },
+  high: { maxH: 1260, out: 2160, sharp: 0.5, samples: 4, shadow: 4096, tres: 1200, grass: 1.0, near: [28, 0.38] },
+  // film quality: the film's own settings, held fixed (no dynamic resolution), with film-style motion blur
+  film: { maxH: 1440, out: 2160, sharp: 0.5, samples: 4, shadow: 4096, tres: 1200, grass: 1.0, near: [30, 0.36], fixed: true, blur: true },
 };
 const QKEY = qs.get('q') || localStorage.getItem('olympus.quality') || (IS_TOUCH ? 'low' : 'mid');
 const Q = PRESETS[QKEY] || PRESETS.mid;
@@ -255,11 +257,11 @@ async function init() {
   const camera = new THREE.PerspectiveCamera(72, W / H, near, far);
   const sunCol = new THREE.Vector3(sky.sunColor.r, sky.sunColor.g, sky.sunColor.b);
   const fogUniforms = { fogA: { value: 1 / 9000 }, fogB: { value: 1 / 900 }, fogH0: { value: 1500 }, fogExt: { value: new THREE.Vector3(0.75, 0.95, 1.25) } };
-  const post = new Post(renderer, W, H, { fogUniforms, sunDir, skyTex: sky.texture, sunCol, mapU: mapUniforms(td), samples: Q.samples, motionBlur: false });
+  const post = new Post(renderer, W, H, { fogUniforms, sunDir, skyTex: sky.texture, sunCol, mapU: mapUniforms(td), samples: Q.samples, motionBlur: 'adaptive', taa: true });
   post.finalMat.uniforms.blurScale.value = 0;
   post.finalMat.uniforms.grainAmt.value = 0.011;
   post.finalMat.uniforms.sCurve.value = 0.3;   // grain is drawn at display resolution: keep it fine and light
-  post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1, 0.4 + (DH / H - 1));
+  post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1.5, 1.0 + (DH / H - 1));   // TAA softens a little: sharpen back
   const cloudMat = createCloudMaterial({ camU: post.camU, fogU: fogUniforms, mapU: mapUniforms(td), skyTex: sky.texture, sunDir, sunCol });
 
   status('神殿と聖火台を建立中…', 0.55); await tick();
@@ -286,7 +288,7 @@ async function init() {
   const resize = () => {
     [W, H] = target(); [DW, DH] = display();
     renderer.setSize(DW, DH, false); post.setSize(W, H);
-    post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1, 0.4 + (DH / H - 1));
+    post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1.5, 1.0 + (DH / H - 1));   // TAA softens a little: sharpen back
     lake.rt.setSize(Math.ceil(W / 2), Math.ceil(H / 2));
     for (const u of resUniforms) u.value.set(W, H);
     lake.mat.uniforms.res.value.set(W, H);
@@ -299,6 +301,7 @@ async function init() {
   const respawn = () => {
     pl.p.set(SPAWN.x, 0, SPAWN.z); pl.p.y = col.ground(pl.p.x, pl.p.z, 1e4).h; pl.v.set(0, 0, 0);
     pl.yaw = SPAWN.yaw; pl.pitch = SPAWN.pitch; pl.onGround = true; pl.fallStart = pl.p.y;
+    post.resetHistory();   // a teleport: no history to blend or blur from
   };
   respawn();
   const audio = new WalkAudio(); audio.firePos = brazier.userData.firePos;
@@ -408,8 +411,16 @@ async function init() {
   const vpOf = (cam) => { cam.updateMatrixWorld(); return new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); };
   let frame = 0;
   const lm = new THREE.Matrix4().lookAt(new THREE.Vector3(), sunDir.clone().negate(), new THREE.Vector3(0, 1, 0)), lInv = lm.clone().invert();
+  const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+  let prevVP = null, prevT = null;
   function renderWorld(t, tl) {
     frame++;
+    // temporal AA: remember the un-jittered view-projection, then shift the projection by a sub-pixel offset
+    const curVP = vpOf(camera);
+    const jx = halton((frame % 8) + 1, 2) - 0.5, jy = halton((frame % 8) + 1, 3) - 0.5;
+    camera.projectionMatrix.elements[8] += jx * 2 / W; camera.projectionMatrix.elements[9] += jy * 2 / H;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    const dtFrame = prevT === null ? 0 : t - prevT; prevT = t;
     for (const e of EXTRAS) e.update?.(t, ctx, tl);
     lake.mat.uniforms.time.value = t; waterfall.material.uniforms.time.value = t;
     temple.userData.innerShade.uniforms.time.value = t;
@@ -439,9 +450,16 @@ async function init() {
     post.compMat.uniforms.flash.value = (tl.flash || 0) * 0.15;
     post.pass(post.compMat, post.rtComp);
     renderer.setRenderTarget(post.rtComp); renderer.autoClear = false; renderer.render(fxScene, camera); renderer.autoClear = true;
-    const bloomTex = post.runBloom(post.rtComp);
+    if (!post.histValid) prevVP = null;
+    const resolved = post.runTAA(prevVP || curVP);
+    const bloomTex = post.runBloom(resolved);
     const fu = post.finalMat.uniforms;
-    fu.tBloom.value = bloomTex; fu.frame.value = frame; fu.prevViewProj.value.copy(vpOf(camera));
+    fu.tComp.value = resolved.texture;
+    fu.tBloom.value = bloomTex; fu.frame.value = frame; fu.prevViewProj.value.copy(prevVP || curVP);
+    // film-quality mode: camera motion blur with a fixed 1/100 s shutter, whatever the frame rate (the film's own
+    // ~1/40 s reads as smearing when the viewer steers the camera)
+    fu.blurScale.value = Q.blur && dtFrame > 1e-4 ? Math.min(1.0, 0.01 / dtFrame) : 0;
+    prevVP = curVP;
     fu.exposure.value = tl.exposure; fu.fade.value = 1; fu.titleA.value = 0;
     const sp = camera.position.clone().addScaledVector(sunDir, 10000).project(camera);
     fu.sunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
@@ -540,7 +558,7 @@ async function init() {
     if (fpsT > 1.0) {
       const fps = fpsN / fpsAcc;
       $('fps').textContent = `${fps.toFixed(0)} fps · ${W}×${H} → ${DW}×${DH} · ${QKEY}`;
-      if (now - lastScale > 2500) {
+      if (!Q.fixed && now - lastScale > 2500) {
         if (fps < 45 && scaleIdx < SCALES.length - 1) { if (!slowSince) slowSince = now; if (now - slowSince > 1200) { scaleIdx++; resize(); lastScale = now; slowSince = 0; } }
         else if (fps > 58 && scaleIdx > 0 && now - lastScale > 4000) { scaleIdx--; resize(); lastScale = now; slowSince = 0; }
         else slowSince = 0;

@@ -121,6 +121,52 @@ export class Post {
       }`, { ...camU, ...fogU, tScene: { value: this.rtScene.texture }, tVol: { value: this.rtVol.texture }, tShaft: { value: this.rtShaft.texture },
       tSky: { value: ctx.skyTex }, volSize: { value: new THREE.Vector2(this.vW, this.vH) }, sunDir: { value: S }, sunCol: { value: ctx.sunCol }, shaftStr: { value: 1 }, flash: { value: 0 }, debugVol: { value: ctx.debug === 'vol' ? 1 : 0 } });
 
+    // ---- temporal anti-aliasing (interactive viewer): the camera is jittered by a sub-pixel Halton offset each
+    // frame; history is reprojected through depth, fetched with Catmull-Rom and clipped to the variance box of the
+    // current 3x3 neighbourhood, all in a luma-compressed space so bright sparks do not smear ----
+    if (ctx.taa) {
+      this.rtHist = [new THREE.WebGLRenderTarget(W, H, hf), new THREE.WebGLRenderTarget(W, H, hf)];
+      this.histIdx = 0; this.histValid = false;
+      this.taaMat = fsMat(DEPTH_GLSL + `
+        uniform sampler2D tCur; uniform sampler2D tHist; uniform mat4 prevViewProj; uniform vec2 texel; uniform float histValid; uniform float feedback;
+        varying vec2 vUv;
+        vec3 tm(vec3 c){ return c / (1.0 + dot(c, vec3(0.2126,0.7152,0.0722))); }
+        vec3 itm(vec3 c){ return c / max(1.0 - dot(c, vec3(0.2126,0.7152,0.0722)), 1e-3); }
+        vec3 hist(vec2 uv){
+          vec2 sp = uv / texel - 0.5, t1 = floor(sp) + 0.5, f = sp - floor(sp);
+          vec2 w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f), w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f);
+          vec2 w12 = w1 + w2, o12 = w2 / w12;
+          vec2 p0 = (t1 - 1.0)*texel, p3 = (t1 + 2.0)*texel, p12 = (t1 + o12)*texel;
+          vec3 c = texture2D(tHist, vec2(p12.x, p0.y)).rgb*w12.x*w0.y + texture2D(tHist, vec2(p0.x, p12.y)).rgb*w0.x*w12.y
+                 + texture2D(tHist, p12).rgb*w12.x*w12.y + texture2D(tHist, vec2(p3.x, p12.y)).rgb*w3.x*w12.y + texture2D(tHist, vec2(p12.x, p3.y)).rgb*w12.x*w3.y;
+          return max(c / (w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y), 0.0);
+        }
+        void main(){
+          vec3 cur = tm(max(texture2D(tCur, vUv).rgb, 0.0));
+          vec3 m1 = vec3(0.), m2 = vec3(0.);
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec3 s = tm(max(texture2D(tCur, vUv + vec2(i, j)*texel).rgb, 0.0)); m1 += s; m2 += s*s; }
+          m1 /= 9.0; vec3 sig = sqrt(max(m2/9.0 - m1*m1, 0.0));
+          float d = texture2D(tDepth, vUv).r;
+          vec3 wp = d >= 0.99999 ? camPos + rayDir(vUv)*20000. : worldFromDepth(vUv, d);
+          vec4 pp = prevViewProj*vec4(wp, 1.); vec2 puv = pp.xy/pp.w*0.5 + 0.5;
+          vec3 outc = cur;
+          if (histValid > 0.5 && all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) {
+            vec3 h = tm(hist(puv));
+            // variance clipping toward the neighbourhood mean
+            vec3 dv = h - m1, e = max(abs(dv) / max(sig, 1e-5), vec3(1.0));
+            h = m1 + dv / max(e.x, max(e.y, e.z));
+            // trust history less as the view moves: still frames converge to a supersampled image, while
+            // turning/walking the picture is carried mostly by the current frame (no smearing of fine detail)
+            float mv = length((vUv - puv) / texel);
+            float fb = mix(feedback, 0.5, smoothstep(0.5, 10.0, mv));
+            outc = mix(cur, h, fb);
+          }
+          gl_FragColor = vec4(itm(outc), 1.);
+        }`, { ...camU, tCur: { value: this.rtComp.texture }, tHist: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
+        texel: { value: new THREE.Vector2(1 / W, 1 / H) }, histValid: { value: 0 }, feedback: { value: 0.9 } });
+    }
+
     // ---- bloom ----
     this.bloomDown = fsMat(`uniform sampler2D tSrc; uniform vec2 texel; uniform float thresh; varying vec2 vUv;
       vec3 s(vec2 o){ return texture2D(tSrc, vUv + o*texel).rgb; }
@@ -172,8 +218,8 @@ export class Post {
         vec2 vel = (vUv - puv)*blurScale;
         float vl = length(vel*res); if (vl > 60.) vel *= 60./vl;
         vec3 col = vec3(0.); float jit = hash12(gl_FragCoord.xy + frame*3.7) - 0.5;
-        const int NB = ${ctx.motionBlur === false ? 1 : 12};
-        ${ctx.motionBlur === false ? 'col = upscale(vUv);' : 'for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }\n        col /= float(NB);'}
+        const int NB = ${ctx.motionBlur === false ? 1 : ctx.motionBlur === 'adaptive' ? 10 : 12};
+        ${ctx.motionBlur === 'adaptive' ? 'if (length(vel*res) < 0.75) col = upscale(vUv); else { for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); } col /= float(NB); }' : ctx.motionBlur === false ? 'col = upscale(vUv);' : 'for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }\n        col /= float(NB);'}
         ${ctx.debug === 'nan' ? `{ vec3 c0 = sampleC(vUv); bool bad = any(isnan(c0)) || any(isinf(c0)) || max(c0.r,max(c0.g,c0.b)) > 60000.; bool neg = min(c0.r,min(c0.g,c0.b)) < 0.0;
           vec3 cb = texture2D(tBloom, vUv).rgb; bool bb = !(cb.r==cb.r) || !(cb.g==cb.g) || !(cb.b==cb.b);
           if (bad) { gl_FragColor = vec4(1,0,0,1); return; } if (neg) { gl_FragColor = vec4(0,0,1,1); return; } if (bb) { gl_FragColor = vec4(1,1,0,1); return; } }` : ''}
@@ -230,7 +276,18 @@ export class Post {
     this.compMat.uniforms.volSize.value.set(this.vW, this.vH);
     this.finalMat.uniforms.res.value.set(W, H);
     this.finalMat.uniforms.srcTexel.value.set(1 / W, 1 / H);
+    if (this.rtHist) { for (const rt of this.rtHist) rt.setSize(W, H); this.taaMat.uniforms.texel.value.set(1 / W, 1 / H); this.histValid = false; }
   }
+
+  // TAA resolve of rtComp; returns the render target to feed bloom and the final pass
+  runTAA(prevViewProj) {
+    const u = this.taaMat.uniforms, src = this.rtHist[this.histIdx], dst = this.rtHist[1 - this.histIdx];
+    u.tHist.value = src.texture; u.prevViewProj.value.copy(prevViewProj); u.histValid.value = this.histValid ? 1 : 0;
+    this.pass(this.taaMat, dst);
+    this.histIdx = 1 - this.histIdx; this.histValid = true;
+    return dst;
+  }
+  resetHistory() { this.histValid = false; }
 
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qScene, this.qCam); }
 
