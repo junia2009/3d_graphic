@@ -251,42 +251,96 @@ export async function setup(ctx) {
     geos.push({ g: build(pos, w, k, idx), order: 1.2 });
   }
 
-  // runoff: the springs and the lake ribbon join into one torrent down the talus and the gorge floor
-  {
-    const ic = mainImpact.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]).map((v) => v / mainImpact.length);
-    const path = [];
-    let x = ic[0] + 1, z = ic[2], dx = 1, dz = 0, s = 0;
-    for (let i = 0; i < 300; i++) {
-      const e = 2.5, gx = (H(x + e, z) - H(x - e, z)) / (2 * e), gz = (H(x, z + e) - H(x, z - e)) / (2 * e), gl = Math.hypot(gx, gz) + 1e-6;
-      path.push({ x, z, s, slope: gl, dx, dz });
-      if (H(x, z) < 1212) break; // well inside the cloud sea
-      dx = dx * 0.85 - gx / gl * 0.15; dz = dz * 0.85 - gz / gl * 0.15; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
-      x += dx * 0.5; z += dz * 0.5; s += 0.5;
-    }
-    for (let it = 0; it < 20; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
+  // a ribbon of running water following a ground path: level across the channel, filling the V of the bed
+  const stream = (path, { width, depth = 1.8, rise = 0.5, slopeLift = 0.8, t0 = 0, speed = (sl) => 3.5 + 5 * Math.min(1, sl), cols = 28, foam, fadeEnd = 0, fadeStart = 6 }) => {
     const pos = [], w = [], k = [], idx = [];
-    const COLS = 28, tImp = SOURCES[1].impactT(0, 0);
+    const L = path[path.length - 1].s;
+    let tAcc = t0;
     for (let j = 0; j < path.length; j++) {
       const P = path[j], Q = path[Math.min(path.length - 1, j + 1)], R = path[Math.max(0, j - 1)];
       let tx = Q.x - R.x, tz = Q.z - R.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      // ~120 m³/s: a river 15–25 m wide, spreading into a boil of foam right under the falls
-      const width = 14 * Math.exp(-P.s / 14) + 8 + 1.5 * snoise(P.s * 0.05, 3.3);
-      const sl = path.slice(Math.max(0, j - 6), j + 7).reduce((a, q) => a + q.slope, 0) / Math.min(13, path.length);
-      for (let i = 0; i < COLS; i++) {
-        const uu = i / (COLS - 1) * 2 - 1;
-        const px = P.x - tz * uu * width, pz = P.z + tx * uu * width;
+      const wd = width(P.s, L);
+      let sl = 0, n = 0; for (let q = Math.max(0, j - 6); q < Math.min(path.length, j + 7); q++) { sl += path[q].slope; n++; } sl /= n;
+      if (j) tAcc += (P.s - path[j - 1].s) / speed(sl);
+      // fade in at the head, out where the water sinks into the cloud sea or the lake
+      const fade = Math.min(1, P.s / fadeStart + 0.2) * (fadeEnd ? Math.min(1, (L - P.s) / fadeEnd) : 1);
+      for (let i = 0; i < cols; i++) {
+        const uu = i / (cols - 1) * 2 - 1;
+        const px = P.x - tz * uu * wd, pz = P.z + tx * uu * wd;
         const hc = H(P.x, P.z), hp = H(px, pz);
-        // ~1 m deep: the surface lies level across the channel and fills the V of the gorge floor
-        const y = Math.min(hc + 1.8, hp + 0.5) + 0.8 * Math.min(1, sl);
+        const y = P.pool !== undefined ? Math.max(P.pool, Math.min(hc + depth, hp + rise)) : Math.min(hc + depth, hp + rise) + slopeLift * Math.min(1, sl);
         pos.push(px, y, pz);
-        const bank = 1;
-        w.push(tImp + P.s / (3.5 + 5 * Math.min(1, sl)), uu * width, 0.33, (1 - Math.abs(uu)) * bank * Math.min(1, P.s / 6 + 0.2));
-        k.push(1, 2, Math.min(1, 0.55 + sl * 1.5) + Math.max(0, 1 - P.s / 25), 0); // a steep torrent is whitewater all the way
+        w.push(tAcc, uu * wd, 0.33, (1 - Math.abs(uu)) * fade);
+        k.push(1, 2, foam(P.s, sl), 0);
       }
     }
-    grid(COLS, path.length, idx, 0);
-    geos.push({ g: build(pos, w, k, idx), order: 1.5 });
+    grid(cols, path.length, idx, 0);
+    return build(pos, w, k, idx);
+  };
+  // steepest descent with momentum; shallow hollows are spilled over (a pool fills to its lip)
+  const trace = (x, z, { step = (h) => 0.5, stop, max = 4000, mom = 0.85, smooth = 20 }) => {
+    const path = []; let dx = 1, dz = 0, s = 0;
+    const slope = (x, z) => { const e = 2.5, gx = (H(x + e, z) - H(x - e, z)) / (2 * e), gz = (H(x, z + e) - H(x, z - e)) / (2 * e); return [gx, gz, Math.hypot(gx, gz) + 1e-6]; };
+    for (let i = 0; i < max; i++) {
+      const h = H(x, z), [gx, gz, gl] = slope(x, z);
+      path.push({ x, z, s, slope: gl });
+      if (stop(x, z, h, s)) break;
+      const st = step(h);
+      dx = dx * mom - gx / gl * (1 - mom); dz = dz * mom - gz / gl * (1 - mom); let dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
+      if (H(x + dx * st * 3, z + dz * st * 3) > h + 0.05 && gl < 0.08) {
+        // stuck in a hollow: head for the nearest lower ground and lay the water level across it
+        let out = null;
+        for (let r = 3; r <= 60 && !out; r += 3) { let lo = h - 0.2; for (let a = 0; a < 48; a++) { const th = a / 48 * 6.2832, qx = x + Math.cos(th) * r, qz = z + Math.sin(th) * r, q = H(qx, qz); if (q < lo) { lo = q; out = [qx, qz]; } } }
+        if (!out) break;
+        const Ld = Math.hypot(out[0] - x, out[1] - z), n = Math.ceil(Ld / st);
+        let lev = h; for (let q = 0; q <= n; q++) lev = Math.max(lev, H(x + (out[0] - x) * q / n, z + (out[1] - z) * q / n));
+        for (let q = 1; q <= n; q++) { s += Ld / n; path.push({ x: x + (out[0] - x) * q / n, z: z + (out[1] - z) * q / n, s, slope: 0.02, pool: lev + 0.15 }); }
+        dx = (out[0] - x) / Ld; dz = (out[1] - z) / Ld; x = out[0]; z = out[1]; continue;
+      }
+      x += dx * st; z += dz * st; s += st;
+    }
+    for (let it = 0; it < smooth; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
+    return path;
+  };
+
+  // runoff: the springs and the lake ribbon join into one torrent down the talus and the gorge floor. It does not
+  // stop where the walkable mountain ends: it keeps winding down the gorge, deeper and deeper into the cloud sea,
+  // and only fades well below the cloud tops where the vapour hides it
+  {
+    const ic = mainImpact.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]).map((v) => v / mainImpact.length);
+    const path = trace(ic[0] + 1, ic[2], { step: (h) => (h > 1215 ? 0.5 : 1.5), stop: (x, z, h) => h < 1140 });
+    const g = stream(path, {
+      // ~120 m³/s: a river 15–25 m wide, spreading into a boil of foam right under the falls
+      width: (s) => 14 * Math.exp(-s / 14) + 8 + 1.5 * snoise(s * 0.05, 3.3),
+      t0: SOURCES[1].impactT(0, 0),
+      foam: (s, sl) => Math.min(1, 0.55 + sl * 1.5) + Math.max(0, 1 - s / 25), // a steep torrent is whitewater all the way
+      fadeEnd: 40,
+    });
+    geos.push({ g, order: 1.5 });
     ctx.waterfallRun = path;
+  }
+
+  // where the summit lake's water comes from: the lake has no river feeding it, only its own small basin. Snow lies
+  // late into summer in the hollows under the north rim and on the shoulder of the summit table; its meltwater
+  // gathers into brooks that tumble down the cirque wall into the lake, and a spring seeps out under the
+  // plateau's western lip. Evaporation and the spillway roughly balance this inflow.
+  {
+    const inLake = (x, z, h) => Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz) < 0.97 && h < LAKE.y - 0.4;
+    const brooks = [];
+    for (const [x0, z0, w0] of [[166, -122, 1.3], [196, -138, 1.1], [118, 22, 0.8]]) {
+      const path = trace(x0, z0, { step: () => 0.5, mom: 0.6, smooth: 8, stop: (x, z, h) => inLake(x, z, h), max: 1200 });
+      if (path.length < 20) continue;
+      brooks.push({ path, x0, z0 });
+      const g = stream(path, {
+        width: (s, L) => w0 * (0.55 + 0.45 * Math.min(1, s / 40)) + 0.25 * snoise(s * 0.08, x0),
+        depth: 0.3, rise: 0.12, slopeLift: 0.12, cols: 8, fadeEnd: 4, fadeStart: 10,
+        speed: (sl) => 1.5 + 4 * Math.min(1, sl),
+        // cascades: white where it drops over the terraces, dark and glassy in the flatter runs
+        foam: (s, sl) => Math.min(1, Math.max(0, sl - 0.12) * 2.2),
+      });
+      geos.push({ g, order: 1.4 });
+    }
+    ctx.brooks = brooks;
   }
 
   // ---------- the water material ----------

@@ -286,7 +286,7 @@ async function init() {
   const waterfall = createWaterfall(td, ctx); fxScene.add(waterfall);
   Object.assign(ctx, { temple, brazier, lake, waterfall, terrain, sun, sky });
 
-  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84], ['./waterfall.js', '天の滝を落としています…', 0.88]];
+  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84], ['./waterfall.js', '天の滝を落としています…', 0.88], ['./snowfields.js', '残雪を置いています…', 0.9], ['./pantheon.js', '神々の祠を祀っています…', 0.92]];
   for (const [mod, msg, p] of stages) { status(msg, p); await tick(); const m = await import(mod); if (m.setup) await m.setup(ctx); }
 
   const col = new Collider(td); buildColliders(col, ctx);
@@ -331,9 +331,10 @@ async function init() {
     if (inCella) return '聖　域';
     if (Math.abs(p.x - TEMPLE.x) < TD.L / 2 + 3 && Math.abs(p.z - TEMPLE.z) < TD.Wd / 2 + 3) return 'ゼウスの神殿';
     if (Math.hypot(p.x - BRAZIER.x, p.z - BRAZIER.z) < 12) return '聖　火';
-    if (Math.hypot(p.x - THOLOS.x, p.z - THOLOS.z) < THOLOS.r + 6) return '円形神殿の跡';
+    if (Math.hypot(p.x - THOLOS.x, p.z - THOLOS.z) < THOLOS.r + 6) return 'アポロンの円形神殿跡';
     if (p.x > STOA.x0 - 4 && p.x < STOA.x1 + 4 && Math.abs(p.z - STOA.z) < STOA.d / 2 + 8) return '列柱廊の跡';
     if (Math.hypot(p.x - (OUTLET_X - 4), p.z - LAKE.z) < 26) return '天の滝';
+    for (const s of ctx.pantheon?.places || []) if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) return s.name;
     if (Math.hypot((p.x - LAKE.x) / LAKE.rx, (p.z - LAKE.z) / LAKE.rz) < 1.3 && p.y < LAKE.y + 12) return '鏡の湖';
     if (Math.hypot(p.x - PLATEAU.x, p.z - PLATEAU.z) < PLATEAU.r) return 'オリンポス山頂';
     if (p.y > 1650) return '雲海の上';

@@ -4,7 +4,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { mulberry32, snoise, fbm, smoothstep } from './noise.js';
 import { NOISE } from './glsl.js';
 import { MAPS_GLSL, mapUniforms } from './terrain.js';
-import { TEMPLE, LAKE, PLATEAU, BRAZIER, OUTLET_X, CLOUD, THOLOS, STOA, VOTIVES } from './world.js';
+import { TEMPLE, LAKE, PLATEAU, BRAZIER, OUTLET_X, CLOUD, THOLOS, STOA, VOTIVES, SHRINES, HERMS } from './world.js';
+const SHRINE_LIST = Object.values(SHRINES);
 
 const timeU = { value: 0 };
 
@@ -21,6 +22,8 @@ function blocked(x, z, pad = 0) {
   if (x > OUTLET_X - 20 && x < OUTLET_X + 120 && Math.abs(z - LAKE.z) < 30 + pad) return true; // waterfall slot
   if (Math.hypot(x - THOLOS.x, z - THOLOS.z) < THOLOS.r + 4 + pad) return true;                // ruined tholos
   if (x > STOA.x0 - 3 - pad && x < STOA.x1 + 3 + pad && Math.abs(z - STOA.z) < STOA.d / 2 + 11 + pad) return true; // stoa + fallen drums
+  for (const s of SHRINE_LIST) if (Math.hypot(x - s.x, z - s.z) < s.r + 3 + pad) return true;                 // sanctuaries of the gods
+  for (const [hx, hz] of HERMS) if (Math.hypot(x - hx, z - hz) < 2 + pad) return true;
   return false;
 }
 
@@ -421,6 +424,7 @@ export async function setup(ctx) {
       if (Math.hypot(x - THOLOS.x, z - THOLOS.z) < THOLOS.r + 0.3) return false;            // tholos platform
       if (x > STOA.x0 - 0.8 && x < STOA.x1 + 0.8 && Math.abs(z - STOA.z) < STOA.d / 2 + 0.8) return false;
       if (VOTIVES.some(([vx, vz]) => Math.abs(x - vx) < 0.75 && Math.abs(z - vz) < 0.75)) return false;
+      if (SHRINE_LIST.some((s) => Math.hypot(x - s.x, z - s.z) < s.r)) return false;
       return slopeAt(td, x, z) < 0.42;
     };
     ctx.nearGrass.update = (px, pz, show = true) => {

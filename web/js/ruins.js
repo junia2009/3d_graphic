@@ -12,7 +12,7 @@ import { createMarbleMaterial, tag, clean } from './temple.js';
 import { THOLOS, STOA, VOTIVES } from './world.js';
 
 // fluted shaft (20 flutes) from y=0 to H, tapering R0 -> R1; a broken shaft gets a jagged fracture on top
-function flutedShaft(R0, R1, H, seed, broken) {
+export function flutedShaft(R0, R1, H, seed, broken) {
   const flutes = 20, per = 6, rs = flutes * per, hs = Math.max(6, Math.round(H * 5));
   const pos = [], idx = [];
   const top = (th) => broken ? H - Math.max(0, 0.18 + 0.22 * snoise(Math.cos(th) * 1.3 + seed, Math.sin(th) * 1.3) + 0.08 * snoise(Math.cos(th) * 4 + seed, Math.sin(th) * 4)) : H;
@@ -39,7 +39,7 @@ function flutedShaft(R0, R1, H, seed, broken) {
   return clean(tag(g, 0));
 }
 // Doric capital: echinus cushion + square abacus, sitting on a shaft of top radius R1
-function capital(R1, s = 1) {
+export function capital(R1, s = 1) {
   const prof = [];
   for (let k = 0; k <= 12; k++) { const t = k / 12; prof.push(new THREE.Vector2(R1 + (R1 * 1.55 - R1) * Math.pow(t, 0.6), t * 0.3 * s)); }
   const ech = new THREE.LatheGeometry(prof, 40);
@@ -47,7 +47,7 @@ function capital(R1, s = 1) {
   return [clean(tag(ech, 0)), clean(tag(ab, 0))];
 }
 // annular sector block (curved architrave/frieze/cornice/wall course)
-function arcBlock(r0, r1, a0, a1, y0, y1, seg = 12) {
+export function arcBlock(r0, r1, a0, a1, y0, y1, seg = 12) {
   const shape = new THREE.Shape();
   for (let i = 0; i <= seg; i++) { const a = a0 + (a1 - a0) * i / seg; const v = [Math.cos(a) * r1, -Math.sin(a) * r1]; i ? shape.lineTo(...v) : shape.moveTo(...v); }
   for (let i = seg; i >= 0; i--) { const a = a0 + (a1 - a0) * i / seg; shape.lineTo(Math.cos(a) * r0, -Math.sin(a) * r0); }
@@ -57,13 +57,13 @@ function arcBlock(r0, r1, a0, a1, y0, y1, seg = 12) {
   return clean(tag(e, 0));
 }
 // a drum lying on its side, half settled into the ground
-function fallenDrum(R, L, seed) {
+export function fallenDrum(R, L, seed) {
   const g = flutedShaft(R, R * 0.97, L, seed, false);
   g.rotateZ(Math.PI / 2); g.translate(L / 2, R * 0.82, 0);
   return g;
 }
 
-function bronzeMaterial(td, ctx) {
+export function bronzeMaterial(td, ctx) {
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.52, 0.34, 0.17), metalness: 1.0, roughness: 0.42, envMap: ctx.envMap });
   const mu = mapUniforms(td);
   m.onBeforeCompile = (sh) => {

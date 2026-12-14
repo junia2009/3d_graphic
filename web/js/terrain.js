@@ -326,15 +326,19 @@ void terrainSurface(vec3 wp, vec3 gn, float ao, out vec3 alb, out float rough, o
 export function createTerrainMaterial(td, envMap) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMap, envMapIntensity: 1.0 });
   const mu = mapUniforms(td);
+  // optional late-snow mask (walk mode, see snowfields.js); empty by default
+  const snow = { snowMask: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }, snowRect: { value: new THREE.Vector4(0, 0, 1, 0) } };
+  snow.snowMask.value.needsUpdate = true;
+  mat.userData.snow = snow;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, mu, {
+    Object.assign(sh.uniforms, mu, snow, {
       templePos: { value: new THREE.Vector3(TEMPLE.x, TEMPLE.y, TEMPLE.z) }, lakeY: { value: LAKE.y },
     });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;\n' + NOISE + MAPS_GLSL + TERRAIN_SURFACE_GLSL + '\nfloat gTerrSh; float gAO;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;\nuniform sampler2D snowMask; uniform vec4 snowRect;\n' + NOISE + MAPS_GLSL + TERRAIN_SURFACE_GLSL + '\nfloat gTerrSh; float gAO;')
       .replace('#include <map_fragment>', `
         vec4 tsm = terrainSample(vWP.xz);
         gAO = clamp(tsm.z, 0.0, 1.0);
@@ -342,6 +346,15 @@ export function createTerrainMaterial(td, envMap) {
         vec3 gn = normalize(vWN);
         vec3 alb; float rgh, bmp, snowW;
         terrainSurface(vWP, gn, gAO, alb, rgh, bmp, snowW);
+        // late-lying snow patches: ragged lobes and a sun-cupped fringe of islands, dirty edges, melt runnels
+        { float sm = snowRect.w > 0.5 ? texture2D(snowMask, (vWP.xz - snowRect.xy)/snowRect.z + 0.5).r*1.5 : 0.0;
+          if (sm > 0.02) {
+            float m = sm + (fbm2(vWP.xz*0.06, 3) - 0.5)*0.55 + (fbm2(vWP.xz*0.45, 3) - 0.5)*0.22;
+            float sw = smoothstep(0.42, 0.47, m), core = smoothstep(0.45, 0.75, m);
+            float streak = smoothstep(0.55, 0.8, vnoise2(vec2(vWP.x*0.9 + vWP.z*0.2, vWP.y*0.25)));
+            vec3 sc = mix(vec3(0.6, 0.58, 0.54), vec3(0.98, 0.99, 1.0), 0.3 + 0.7*core) * (1.0 - 0.12*streak*(1.0 - core));
+            alb = mix(alb, sc, sw); rgh = mix(rgh, 0.55, sw); bmp = mix(bmp, vnoise2(vWP.xz*1.5)*0.08, sw);
+          } }
         bmp *= smoothstep(700.0, 40.0, length(vWP - cameraPosition));
         diffuseColor.rgb = alb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rgh;')
