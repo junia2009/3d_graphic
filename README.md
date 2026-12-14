@@ -76,7 +76,7 @@ bash tools/build.sh    # フレーム描画 → 音声合成 → エンコード
 - **画質**: 低・中・高のプリセット（解像度上限・MSAA・影・地形メッシュ・草の密度）と、FPS を見て描画解像度を自動で上下させる仕組み。
 - **アプリ（PWA）**: ホーム画面／デスクトップにインストールでき、全画面で起動します。Service Worker が散策モードの全ファイル
   （約 8.6MB：地形・音・コード）を保存するので、一度開けばオフラインでも遊べます（映像ファイルはオンライン時のみ）。
-  アイコンは `tools/make_icons.py` で描画、キャッシュ一覧と版番号（内容のハッシュ）はビルド時に `tools/make_sw.mjs` が生成。
+  アイコンは映像のレンダラーで描いた山頂の一枚（`tools/icon/plate.jpg`）を `tools/make_icons.py` で仕上げたもの（夕景へのグレーディング、手続き生成の稲妻、ブルーム）。キャッシュ一覧と版番号（内容のハッシュ）はビルド時に `tools/make_sw.mjs` が生成。
 - ローカルで試す: `npm install && ./tools/build_site.sh && python3 -m http.server -d _site` → http://localhost:8000/walk/
 - 自動テスト: `node tools/walk_test.mjs out/walk_tests low`（ヘッドレスで歩行・衝突・飛行を検証し、スクリーンショットを保存）
 

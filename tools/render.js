@@ -15,7 +15,7 @@ const FPS = 24;
 const outDir = path.resolve(root, args.out || 'out/frames');
 fs.mkdirSync(outDir, { recursive: true });
 const scale = +(args.scale || 1);
-const W = Math.round(1920 * scale), H = Math.round(1080 * scale);
+const W = args.w ? +args.w : Math.round(1920 * scale), H = args.h ? +args.h : Math.round(1080 * scale);
 
 let jobs = [];
 if (args.frames) { const [a, b] = String(args.frames).split('-').map(Number); for (let f = a; f <= (b ?? a); f++) jobs.push({ f, t: f / FPS, name: `f_${String(f).padStart(4, '0')}.png` }); }
