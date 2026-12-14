@@ -329,9 +329,11 @@ export async function setup(ctx) {
     // the cult statue in the naos: the god in bronze, the trident gilt
     {
       const py = pedestal(S, xb + 2.2, y0, 0, 2.0, 1.1, 1.6);
-      const k = 2.0, g = POSEIDON.g.clone().scale(k, k, k);
+      // sized so that the raised trident's head clears the coffered ceiling (yT)
+      const k = 1.75, g = POSEIDON.g.clone().scale(k, k, k), w = 0.3;
+      const len = Math.min(POSEIDON.trident.y1 * k, yT - 0.35 - py - 2.8 * w);
       S.sc(g, xb + 2.2, py, 0, PI / 2);
-      for (const tg of trident(POSEIDON.trident.y1 * k, 0.02 * k, 0.36 * k)) S.au(tg.translate(POSEIDON.trident.x * k, 0, POSEIDON.trident.z * k), xb + 2.2, py, 0, PI / 2);
+      for (const tg of trident(len, 0.02 * k, w)) S.au(tg.translate(POSEIDON.trident.x * k, 0, POSEIDON.trident.z * k), xb + 2.2, py, 0, PI / 2);
       S.cyl(xb + 2.2, 0, 1.0, py, py + 4.2);
     }
     // the grand stair down to the water: the crepidoma's steps continue down to the pier, between stepped parapets
