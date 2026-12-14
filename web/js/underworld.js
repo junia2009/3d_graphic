@@ -438,13 +438,15 @@ export async function setup(ctx) {
   // ---------- the far bank: the Cyclopean wall, the bronze gates, Cerberus ----------
   {
     const c0 = [0.15, 0.142, 0.136];
+    // one brightness per block (three draws kept so the rest of the realm's random layout stays the same)
+    const shade = (c) => { const k = 0.8 + 0.4 * rnd(); rnd(); rnd(); return c.map((v) => v * k); };
     // polygonal masonry: irregular great blocks in courses
     for (let x = -262; x < 262;) {
       const bw = 2.4 + rnd() * 2.2;
       if (Math.abs(x + bw / 2) < GATE.open + 4) { x += bw; continue; }
       let y = groundH(x + bw / 2, GATE.z) - 2;
       const top = GATE.h + 0.5 * snoise(x * 0.1, 3);
-      while (y < top) { const bh = 1.6 + rnd() * 1.3; P('stone', rockBox(bw - 0.06, Math.min(bh, top - y) - 0.06, GATE.t, x * 3 + y, 0.18), x + bw / 2, y, GATE.z, 0, c0.map((v) => v * (0.8 + 0.4 * rnd()))); y += bh; }
+      while (y < top) { const bh = 1.6 + rnd() * 1.3; P('stone', rockBox(bw - 0.06, Math.min(bh, top - y) - 0.06, GATE.t, x * 3 + y, 0.18), x + bw / 2, y, GATE.z, 0, shade(c0)); y += bh; }
       x += bw;
     }
     walls.push([-270, -GATE.open - 4, GATE.z - GATE.t / 2, GATE.z + GATE.t / 2, -10, 60], [GATE.open + 4, 270, GATE.z - GATE.t / 2, GATE.z + GATE.t / 2, -10, 60]);
