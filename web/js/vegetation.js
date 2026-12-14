@@ -236,7 +236,7 @@ export async function setup(ctx) {
   makeInstanced(rockGeos, mk('rock'), rocks, true).forEach(m => scene.add(m));
 
   // --- grass tufts where the camera skims: lake shores, headwall top, precinct edges ---
-  const grass = scatter(td, rnd, 52000, 700000, (r) => {
+  const grass = scatter(td, rnd, Math.round(52000 * (ctx.grassScale ?? 1)), 700000, (r) => {
     let x, z;
     const pick = r();
     if (pick < 0.45) { const b = r() * Math.PI * 2, d = 1.0 + Math.pow(r(), 1.5) * 0.7; x = LAKE.x + Math.cos(b) * LAKE.rx * d; z = LAKE.z + Math.sin(b) * LAKE.rz * d; }
@@ -254,5 +254,44 @@ export async function setup(ctx) {
   makeInstanced(grassGeos, mk('grass'), grass, false).forEach(m => scene.add(m));
 
   ctx.vegetation = { cyp, pines, rocks };
+
+  // --- walk mode: a dense lattice of tufts that travels with the viewer (stable hashed positions) ---
+  if (ctx.nearGrass) {
+    const { radius, spacing } = ctx.nearGrass;
+    const cap = Math.ceil(Math.PI * (radius / spacing) ** 2 * 1.08 / grassGeos.length) + 16;
+    const gmat = mk('grass');
+    const meshes = grassGeos.map((g) => { const m = new THREE.InstancedMesh(g, gmat, cap); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; scene.add(m); return m; });
+    const hash = (i, j, k) => { let h = (i * 374761393 + j * 668265263 + k * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    let cx = 1e9, cz = 1e9;
+    const free = (x, z, y) => {
+      if (Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz) < 1.0 || y < LAKE.y + 0.25) return false;
+      const tx = x - TEMPLE.x, tz = z - TEMPLE.z;
+      if (Math.abs(tx) < 33 && Math.abs(tz) < 16) return false;                              // temple platform
+      if (Math.hypot(tx * 0.72, tz) < 47 && Math.abs(y - TEMPLE.y) < 4) return false;       // precinct paving
+      if (tx > 0 && tx < 82 && Math.abs(tz + 2 * Math.sin(tx * 0.05)) < 5.8 - Math.max(0, tx - 60) * 0.12) return false;  // processional way
+      if (Math.hypot(x - 58, z) < 4.5) return false;                                        // brazier pedestal
+      return slopeAt(td, x, z) < 0.42;
+    };
+    ctx.nearGrass.update = (px, pz, show = true) => {
+      meshes.forEach((m) => (m.visible = show)); if (!show) return;
+      if (Math.hypot(px - cx, pz - cz) < radius * 0.12) return;
+      cx = px; cz = pz;
+      const n = meshes.map(() => 0), R = radius, i0 = Math.floor((px - R) / spacing), i1 = Math.ceil((px + R) / spacing);
+      const j0 = Math.floor((pz - R) / spacing), j1 = Math.ceil((pz + R) / spacing);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const x = (i + hash(i, j, 1)) * spacing, z = (j + hash(i, j, 2)) * spacing;
+        const d = Math.hypot(x - px, z - pz); if (d > R) continue;
+        if (hash(i, j, 3) < 0.12) continue;                      // natural gaps
+        const y = td.height(x, z); if (!free(x, z, y)) continue;
+        const k = Math.floor(hash(i, j, 4) * meshes.length); if (n[k] >= cap) continue;
+        const s = (1.25 + 0.95 * hash(i, j, 5)) * smoothstep(R, R * 0.72, d);
+        e.set((hash(i, j, 6) - 0.5) * 0.25, hash(i, j, 7) * 6.283, (hash(i, j, 8) - 0.5) * 0.25); q.setFromEuler(e);
+        m4.compose(pos.set(x, y - 0.03, z), q, sc.set(s, s * (0.7 + 0.55 * hash(i, j, 9)), s));
+        meshes[k].setMatrixAt(n[k]++, m4);
+      }
+      meshes.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; });
+    };
+  }
   window.registerExtra({ update(t) { timeU.value = t; } });
 }

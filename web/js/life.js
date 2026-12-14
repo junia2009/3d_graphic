@@ -89,6 +89,17 @@ export async function setup(ctx) {
     // finale: rises past the camera as it pulls back
     (t) => rel(t, 14 + (t - 17) * 3.0, -9 + (t - 17) * 4.5, -3 - (t - 17) * 2.2, t > 17.3 && t < 18.4, 0.3),
   ];
+  // interactive walk: no scripted camera, so every eagle soars on its own thermal around the summit
+  const walk = !ctx.cameraPath;
+  if (walk) {
+    const soar = (cx, cz, r, h, sp, ph) => (t) => {
+      const a = t * sp + ph; const rr = r * (1 + 0.18 * Math.sin(t * 0.07 + ph));
+      return { p: new THREE.Vector3(cx + Math.cos(a) * rr, h + 14 * Math.sin(t * 0.11 + ph), cz + Math.sin(a) * rr),
+        flap: (t + ph * 3) % 11 < 1.1 ? 1 : 0, bank: 0.35 * Math.sign(sp), dir: new THREE.Vector3(-Math.sin(a) * Math.sign(sp), 0, Math.cos(a) * Math.sign(sp)) };
+    };
+    eagleTrack[0] = soar(260, 10, 150, 1470, -0.09, 0.5);     // over the lake basin
+    eagleTrack[2] = soar(-40, -30, 210, 1600, 0.07, 2.4);     // high above the precinct
+  }
   // flock of doves circling the temple
   const doveGeo = (() => {
     const b = new THREE.SphereGeometry(0.11, 8, 6); b.scale(0.8, 0.7, 1.6);
@@ -116,7 +127,7 @@ export async function setup(ctx) {
   window.registerExtra({
     update(t) {
       eagles.forEach((e, i) => {
-        e.visible = (i === 0 && t > 0.3 && t < 4.2) || i === 1 || (i === 2 && t > 16.9 && t < 20);
+        e.visible = walk || (i === 0 && t > 0.3 && t < 4.2) || i === 1 || (i === 2 && t > 16.9 && t < 20);
         if (!e.visible) return;
         const a = eagleTrack[i](t), b = eagleTrack[i](t + 0.05);
         e.position.copy(a.p);

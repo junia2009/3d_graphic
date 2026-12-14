@@ -149,7 +149,7 @@ export class Post {
         vec2 vel = (vUv - puv)*blurScale;
         float vl = length(vel*res); if (vl > 60.) vel *= 60./vl;
         vec3 col = vec3(0.); float jit = hash12(gl_FragCoord.xy + frame*3.7) - 0.5;
-        const int NB = 12;
+        const int NB = ${ctx.motionBlur === false ? 1 : 12};
         for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }
         col /= float(NB);
         ${ctx.debug === 'nan' ? `{ vec3 c0 = sampleC(vUv); bool bad = any(isnan(c0)) || any(isinf(c0)) || max(c0.r,max(c0.g,c0.b)) > 60000.; bool neg = min(c0.r,min(c0.g,c0.b)) < 0.0;
@@ -192,6 +192,18 @@ export class Post {
       }`, { ...camU, tComp: { value: (ctx.debug === 'scene' || ctx.debug === 'nan') ? this.rtScene.texture : this.rtComp.texture }, tBloom: { value: null }, tTitle: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
       exposure: { value: 1 }, frame: { value: 0 }, blurScale: { value: 0.65 }, fade: { value: 1 }, titleA: { value: 0 }, sunScreen: { value: new THREE.Vector2() }, sunVis: { value: 0 },
       res: { value: new THREE.Vector2(W, H) }, bloomStr: { value: 0.07 }, aberr: { value: 0.0 } });
+  }
+
+  // resize every render target (interactive viewer: dynamic resolution / window resize)
+  setSize(W, H) {
+    this.W = W; this.H = H;
+    this.rtScene.setSize(W, H); this.rtComp.setSize(W, H); this.rtComp2.setSize(W, H);
+    this.vW = Math.ceil(W / 2); this.vH = Math.ceil(H / 2);
+    this.rtVol.setSize(this.vW, this.vH); this.rtShaft.setSize(Math.ceil(W / 4), Math.ceil(H / 4));
+    let w = W, h = H;
+    for (const L of this.bloom) { w = Math.ceil(w / 2); h = Math.ceil(h / 2); L.a.setSize(w, h); L.b.setSize(w, h); L.w = w; L.h = h; }
+    this.compMat.uniforms.volSize.value.set(this.vW, this.vH);
+    this.finalMat.uniforms.res.value.set(W, H);
   }
 
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qScene, this.qCam); }

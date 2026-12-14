@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>OLYMPUS — 散策モード</title>
+<meta name="description" content="コードだけで生成したオリンポス山の山頂を、ブラウザで自由に歩いて巡るリアルタイム 3D 散策モード。">
+<meta name="theme-color" content="#0b0a08">
+<style>
+  :root { --gold: #c9a45c; --gold2: #e8cf94; --ink: #ece6da; --mute: #a59d8e; --line: rgba(232,207,148,.22);
+    --serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Hiragino Mincho ProN", "Yu Mincho", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--ink); font: 15px/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased; touch-action: none; -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+  canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+
+  /* ---------- start / pause overlay ---------- */
+  #overlay { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10;
+    background: radial-gradient(ellipse at 50% 40%, rgba(20,16,10,.55), rgba(5,4,3,.92) 70%); transition: opacity .5s; }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { width: min(560px, 92vw); text-align: center; padding: 8px 0; }
+  .eyebrow { font: 600 11px/1 var(--sans); letter-spacing: .34em; color: var(--mute); text-transform: uppercase; }
+  h1 { font: 500 clamp(40px, 9vw, 72px)/1 var(--serif); letter-spacing: .26em; padding-left: .26em; margin: 14px 0 6px;
+    background: linear-gradient(180deg, var(--gold2), var(--gold) 70%, #8d6d33); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { font: italic 400 19px/1.4 var(--serif); color: var(--mute); margin: 0 0 22px; }
+  .bar { height: 2px; background: rgba(255,255,255,.08); margin: 18px auto 8px; width: 78%; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8d6d33, var(--gold2)); transition: width .25s; }
+  #status { font-size: 12.5px; color: var(--mute); min-height: 20px; letter-spacing: .04em; }
+  button.go { margin: 18px auto 8px; display: none; font: 500 15px/1 var(--sans); letter-spacing: .3em; padding: 15px 36px 15px 42px;
+    color: #17120a; background: linear-gradient(180deg, var(--gold2), var(--gold)); border: 0; cursor: pointer; }
+  button.go:hover { filter: brightness(1.08); }
+  .ready button.go { display: inline-block; }
+  .ready .bar, .ready #status { display: none; }
+  .keys { display: grid; grid-template-columns: max-content max-content; gap: 4px 18px; justify-content: center; text-align: left;
+    font-size: 13px; color: #d6cfc1; margin: 20px auto 0; padding: 16px 0 0; border-top: 1px solid var(--line); width: 86%; }
+  .keys kbd { font: 600 11.5px/1 var(--sans); color: var(--gold2); border: 1px solid var(--line); padding: 3px 6px; border-radius: 3px; white-space: nowrap; }
+  .touch-only { display: none; }
+  .is-touch .touch-only { display: grid; } .is-touch .desk-only { display: none; }
+  .opts { display: flex; gap: 18px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 16px; font-size: 12.5px; color: var(--mute); }
+  .seg { display: inline-flex; border: 1px solid var(--line); }
+  .seg button { background: transparent; color: var(--mute); border: 0; font: 12px/1 var(--sans); padding: 7px 11px; cursor: pointer; letter-spacing: .08em; }
+  .seg button.on { background: rgba(232,207,148,.16); color: var(--gold2); }
+  .foot { margin-top: 18px; font-size: 12px; color: var(--mute); }
+  .foot a { color: var(--gold2); }
+  #err { color: #f0a58a; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 5; pointer-events: none;
+    font-size: 13px; letter-spacing: .06em; color: rgba(236,230,218,.86); text-shadow: 0 1px 8px rgba(0,0,0,.8);
+    transition: opacity 1.2s; opacity: 0; text-align: center; white-space: nowrap; }
+  #hud.show { opacity: 1; }
+  #hud kbd { font: 600 11px/1 var(--sans); color: var(--gold2); border: 1px solid rgba(232,207,148,.35); padding: 2px 5px; border-radius: 3px; }
+  #place { position: fixed; top: 22px; left: 0; right: 0; text-align: center; z-index: 5; pointer-events: none; opacity: 0; transition: opacity 1.4s;
+    font: 500 15px/1 var(--serif); letter-spacing: .5em; color: var(--gold2); text-shadow: 0 1px 10px rgba(0,0,0,.8); }
+  #place.show { opacity: .95; }
+  #fps { position: fixed; top: 10px; right: 12px; z-index: 5; font: 11px/1.3 ui-monospace, monospace; color: rgba(255,255,255,.6); display: none; text-align: right; }
+  #fade { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; transition: opacity .6s; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255,255,255,.45); z-index: 5; pointer-events: none; display: none; }
+  .playing #cross { display: block; } .is-touch #cross { display: none !important; }
+
+  /* ---------- touch controls ---------- */
+  #touch { position: fixed; inset: 0; z-index: 6; display: none; }
+  .is-touch.playing #touch { display: block; }
+  #stick { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(0,0,0,.12); display: none; pointer-events: none; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(232,207,148,.45); }
+  .tbtn { position: absolute; width: 60px; height: 60px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.22);
+    color: rgba(255,255,255,.85); font: 600 11px/60px var(--sans); text-align: center; letter-spacing: .05em; }
+  .tbtn.on { background: rgba(232,207,148,.35); color: #fff; }
+  #bJump { right: calc(22px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom)); width: 72px; height: 72px; line-height: 72px; }
+  #bRun { right: calc(108px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
+  #bFly { right: calc(22px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); }
+  #bMenu { left: calc(14px + env(safe-area-inset-left)); top: calc(14px + env(safe-area-inset-top)); width: 44px; height: 44px; line-height: 44px; font-size: 16px; }
+  #bUp, #bDown { display: none; right: calc(108px + env(safe-area-inset-right)); width: 52px; height: 52px; line-height: 52px; }
+  #bUp { bottom: calc(160px + env(safe-area-inset-bottom)); } #bDown { bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .flying #bUp, .flying #bDown { display: block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="fade"></div>
+<div id="cross"></div>
+<div id="place"></div>
+<div id="hud"></div>
+<div id="fps"></div>
+
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <div class="tbtn" id="bMenu">≡</div>
+  <div class="tbtn" id="bFly">飛ぶ</div>
+  <div class="tbtn" id="bRun">走る</div>
+  <div class="tbtn" id="bJump">跳ぶ</div>
+  <div class="tbtn" id="bUp">▲</div>
+  <div class="tbtn" id="bDown">▼</div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <div class="eyebrow">Interactive · Real-time</div>
+    <h1>OLYMPUS</h1>
+    <p class="sub" id="subtitle">神々の山を、歩く</p>
+    <div class="bar"><i id="prog"></i></div>
+    <div id="status">準備しています…</div>
+    <div id="err"></div>
+    <button class="go" id="go">はじめる</button>
+    <div class="keys desk-only">
+      <kbd>W A S D</kbd><span>移動（矢印キーも可）</span>
+      <kbd>マウス</kbd><span>見回す</span>
+      <kbd>Shift</kbd><span>走る</span>
+      <kbd>Space</kbd><span>ジャンプ ／ 飛行中は上昇</span>
+      <kbd>F</kbd><span>飛行モードの切り替え（C で下降）</span>
+      <kbd>R</kbd><span>スタート地点に戻る</span>
+      <kbd>M</kbd><span>音のオン／オフ</span>
+      <kbd>Esc</kbd><span>一時停止</span>
+    </div>
+    <div class="keys touch-only">
+      <span>左側をドラッグ</span><span>移動</span>
+      <span>右側をドラッグ</span><span>見回す</span>
+      <span>ボタン</span><span>跳ぶ・走る・飛ぶ</span>
+    </div>
+    <div class="opts">
+      <span>画質 <span class="seg" id="quality"><button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button></span></span>
+      <span>音楽 <span class="seg" id="music"><button data-m="on" class="on">オン</button><button data-m="off">オフ</button></span></span>
+    </div>
+    <div class="foot">すべての地形・建物・光・音はコードで生成しています ／ <a href="../">映像作品に戻る</a></div>
+  </div>
+</div>
+
+<script type="module" src="./js/walk.js"></script>
+</body>
+</html>

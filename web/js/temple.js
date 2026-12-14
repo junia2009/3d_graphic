@@ -279,6 +279,10 @@ float templeOpenness(vec3 p, vec3 n){
   float dEdge = min(tDims.x - q.x, tDims.y - q.y);
   vec2 outward = vec2(q.x > tDims.x - (tDims.y - q.y) ? 0.0 : 1.0, 0.0);
   float open = 0.22 + 0.55*exp(-dEdge*0.35);
+  // inside the cella: only the east doorway lets the sky in
+  vec2 cq = p.xz - tCenter.xz;
+  if (cq.x > ${T.cella.x0.toFixed(2)} + ${T.cella.t.toFixed(2)} - 0.05 && cq.x < ${T.cella.x1.toFixed(2)} - ${T.cella.t.toFixed(2)} + 0.05 && abs(cq.y) < ${T.cella.z.toFixed(2)} - ${T.cella.t.toFixed(2)} + 0.05 && p.y < tDims.w + ${(T.Hc - 0.05).toFixed(2)})
+    open = 0.035 + 0.4*exp(-(${T.cella.x1.toFixed(2)} - cq.x)*0.28) * exp(-abs(cq.y)*0.15);
   return open;
 }
 `;
@@ -439,4 +443,104 @@ function buildPedestal(td, ctx) {
   const parts = [box(6.2, 0.5, 6.2, 0, 0.0, 0), box(5.4, 0.5, 5.4, 0, 0.5, 0), box(4.4, 0.6, 4.4, 0, 1.05, 0), box(4.8, 0.25, 4.8, 0, 1.45, 0)];
   const m = new THREE.Mesh(mergeGeometries(parts.map(clean)), createMarbleMaterial(td, ctx));
   m.castShadow = true; m.receiveShadow = true; return m;
+}
+
+// ---------------- the sanctum (walk mode): coffered hall, inner colonnade, the empty throne of Zeus
+// with his golden thunderbolt (keraunos) hovering above it, and two fire tripods
+export function buildSanctum(td, ctx) {
+  const group = new THREE.Group();
+  const { y0, yA, cella, Hc } = T;
+  const cx = TEMPLE.x, cz = TEMPLE.z;
+  const X0 = cx + cella.x0 + cella.t, X1 = cx + cella.x1 - cella.t, Z = cella.z - cella.t;
+  const parts = [], gold = [], colliders = { floors: [], walls: [], cyls: [] };
+  // ceiling: coffers + beams
+  parts.push(box(X1 - X0 + 0.2, 0.35, 2 * Z + 0.2, (X0 + X1) / 2, yA - 0.1, cz, 4));
+  for (let x = X0 + 1.6; x < X1; x += 3.2) parts.push(box(0.45, 0.55, 2 * Z, x, yA - 0.55, cz, 0));
+  parts.push(box(X1 - X0, 0.55, 0.45, (X0 + X1) / 2, yA - 0.55, cz - 2.2, 0), box(X1 - X0, 0.55, 0.45, (X0 + X1) / 2, yA - 0.55, cz + 2.2, 0));
+  // inner colonnade (two rows, slender)
+  const rnd = mulberry32(77);
+  const colG = columnGeometry({ s: 5.5 });
+  const sc = 0.6, sy = (yA - 0.83 - y0) / Hc;
+  for (const zz of [-4.3, 4.3]) for (let x = X0 + 5.2; x < X1 - 6; x += 4.4) {
+    const g = colG.clone(); g.scale(sc, sy, sc); g.rotateY(rnd() * 6.28); g.translate(x, y0, cz + zz); parts.push(g);
+    colliders.cyls.push([x, cz + zz, 0.62]);
+  }
+  // stepped platform for the throne
+  const px = X0 + 4.2;
+  parts.push(box(8.4, 0.45, 2 * Z - 0.6, px, y0 + 0.225, cz, 6), box(6.8, 0.45, 2 * Z - 2.2, px - 0.6, y0 + 0.675, cz, 6));
+  colliders.floors.push([px - 4.2, px + 4.2, cz - Z + 0.3, cz + Z - 0.3, y0 + 0.45], [px - 4.0, px + 2.8, cz - Z + 1.1, cz + Z - 1.1, y0 + 0.9]);
+  const yP = y0 + 0.9, tx = X0 + 3.0;
+  // the colossal empty throne: seat, high back, armrests on sphinx-like posts, footstool
+  parts.push(box(3.0, 2.3, 4.4, tx, yP + 1.15, cz, 3));
+  parts.push(box(0.7, 7.2, 4.8, tx - 1.85, yP + 3.6, cz, 3));
+  for (const sz of [-1, 1]) {
+    parts.push(box(3.2, 0.5, 0.55, tx + 0.1, yP + 3.05, cz + sz * 2.45, 3));
+    parts.push(box(0.6, 3.0, 0.6, tx + 1.35, yP + 1.5, cz + sz * 2.45, 3));
+    gold.push(box(0.7, 0.18, 0.7, tx + 1.35, yP + 3.36, cz + sz * 2.45));
+    const orb = new THREE.SphereGeometry(0.42, 20, 14); orb.translate(tx - 1.85, yP + 7.45, cz + sz * 2.15); tag(orb, 5); gold.push(clean(orb));
+  }
+  gold.push(box(0.9, 0.22, 5.0, tx - 1.85, yP + 7.25, cz), box(3.1, 0.12, 4.5, tx, yP + 2.36, cz), box(0.16, 6.4, 0.16, tx - 1.45, yP + 3.9, cz - 2.3), box(0.16, 6.4, 0.16, tx - 1.45, yP + 3.9, cz + 2.3));
+  parts.push(box(1.6, 0.45, 4.0, tx + 2.6, yP + 0.225, cz, 6)); gold.push(box(1.65, 0.08, 4.05, tx + 2.6, yP + 0.47, cz));
+  colliders.walls.push([tx - 2.25, tx + 1.7, cz - 2.8, cz + 2.8, yP - 0.5, yP + 7.6]);
+  const marble = new THREE.Mesh(mergeGeometries(parts.map(clean)), createMarbleMaterial(td, ctx)); marble.castShadow = true; marble.receiveShadow = true;
+  const goldMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(1.0, 0.74, 0.32), metalness: 1.0, roughness: 0.3, envMap: ctx.envMap });
+  const goldMesh = new THREE.Mesh(mergeGeometries(gold.map(clean)), goldMat);
+  group.add(marble, goldMesh);
+
+  // keraunos: a double-ended thunderbolt of gold, each end a sheaf of zig-zag prongs
+  const kg = [];
+  const grip = new THREE.CylinderGeometry(0.16, 0.16, 1.3, 16); kg.push(grip);
+  for (const yy of [-0.62, -0.3, 0.3, 0.62]) { const r = new THREE.TorusGeometry(0.19, 0.055, 8, 20); r.rotateX(Math.PI / 2); r.translate(0, yy, 0); kg.push(r); }
+  for (const end of [-1, 1]) for (let k = 0; k < 5; k++) {
+    const a = k / 5 * Math.PI * 2 + (end > 0 ? 0 : 0.6), spread = k === 0 ? 0.0 : 0.38;
+    const pts = []; const n = 7;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, r = spread * Math.sin(t * Math.PI * 0.9) * (k === 0 ? 0 : 1) + (i % 2 ? 0.09 : -0.09) * (i > 0 && i < n ? 1 : 0);
+      pts.push(new THREE.Vector3(Math.cos(a) * r, end * (0.65 + t * (k === 0 ? 2.1 : 1.75)), Math.sin(a) * r));
+    }
+    const curve = new THREE.CurvePath(); for (let i = 0; i < n; i++) curve.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+    kg.push(new THREE.TubeGeometry(curve, n * 6, k === 0 ? 0.11 : 0.085, 8, false));
+  }
+  const keraunos = new THREE.Mesh(mergeGeometries(kg.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; })),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(1.0, 0.78, 0.36), metalness: 1.0, roughness: 0.22, envMap: ctx.envMap, emissive: new THREE.Color(1.0, 0.55, 0.18), emissiveIntensity: 1.4 }));
+  const kPos = new THREE.Vector3(tx + 1.6, yP + 4.6, cz);
+  keraunos.position.copy(kPos); keraunos.rotation.z = Math.PI / 2; keraunos.scale.setScalar(1.35);
+  const kLight = new THREE.PointLight(new THREE.Color(1.0, 0.72, 0.4), 70, 40, 2); kLight.position.copy(kPos);
+  group.add(keraunos, kLight);
+
+  // fire tripods flanking the approach to the throne
+  const bronze = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.33, 0.17), metalness: 1.0, roughness: 0.4, envMap: ctx.envMap });
+  const flameMat = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    vertexShader: 'varying vec3 vP; varying vec3 vW; void main(){ vP = position; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: NOISE + `uniform float time; varying vec3 vP; varying vec3 vW;
+      void main(){ float h = clamp(vP.y/1.3 + 0.5, 0.0, 1.0);
+        float n = fbm3(vec3(vW.x*3.0, vW.y*2.2 - time*3.5, vW.z*3.0), 4);
+        float a = smoothstep(0.25, 0.75, n + 0.55 - h*0.9) * (1.0 - h);
+        vec3 c = mix(vec3(4.0,1.3,0.25), vec3(3.0,2.2,1.0), (1.0-h)*smoothstep(0.5,0.9,n));
+        gl_FragColor = vec4(c*a*0.9, 0.0); }`,
+  });
+  const tripods = [];
+  for (const sz of [-1, 1]) {
+    const x = X0 + 11.5, z = cz + sz * 2.6, tg = new THREE.Group(); tg.position.set(x, y0, z);
+    for (let k = 0; k < 3; k++) { const a = k * 2.094; const leg = new THREE.CylinderGeometry(0.04, 0.06, 1.6, 8); leg.translate(0, 0.8, 0); leg.rotateZ(0.16); leg.rotateY(a); leg.translate(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12); tg.add(new THREE.Mesh(leg, bronze)); }
+    const prof = []; for (let i = 0; i <= 12; i++) { const t = i / 12; prof.push(new THREE.Vector2(0.06 + 0.42 * Math.sin(t * Math.PI / 2), t * 0.32)); }
+    const bowl = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), bronze); bowl.position.y = 1.55; tg.add(bowl);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.3, 20, 6, true), flameMat); flame.position.y = 1.88 + 0.65 - 0.1; tg.add(flame);
+    const flame2 = flame.clone(); flame2.rotation.y = 1.2; flame2.scale.set(0.7, 0.8, 0.7); flame2.position.y -= 0.1; tg.add(flame2);
+    const fl = new THREE.PointLight(new THREE.Color(1.0, 0.55, 0.22), 90, 26, 2); fl.position.set(0, 2.4, 0); tg.add(fl);
+    tg.traverse((o) => { if (o.isMesh && o.material !== flameMat) o.castShadow = true; });
+    group.add(tg); tripods.push(fl);
+    colliders.cyls.push([x, z, 0.45]);
+  }
+  group.userData = { keraunos, kLight, kPos, flameMat, tripods, colliders };
+  group.userData.update = (t) => {
+    keraunos.position.set(kPos.x, kPos.y + 0.12 * Math.sin(t * 0.9), kPos.z);
+    keraunos.rotation.set(0.25 * Math.sin(t * 0.4), t * 0.35, Math.PI / 2);
+    kLight.intensity = 70 * (0.92 + 0.08 * Math.sin(t * 5.1) * Math.sin(t * 2.3));
+    flameMat.uniforms.time.value = t;
+    tripods.forEach((l, i) => (l.intensity = 90 * (0.82 + 0.18 * Math.sin(t * (19 + i * 4)) * Math.sin(t * 6.7 + i))));
+  };
+  return group;
 }

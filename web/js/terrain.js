@@ -83,22 +83,84 @@ export class TerrainData {
     }
     return 1 - occ / 8;
   }
-  // RGBA float texture: (height, shadowReq, ao, 0)
-  bakeTexture(m, stepScale, aoRadius) {
+  // RGBA float data: (height, shadowReq, ao, 1)
+  bakeData(m, stepScale, aoRadius) {
     const N = m.N, data = new Float32Array(N * N * 4);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = m.cx + (i / (N - 1) - 0.5) * m.span, z = m.cz + (j / (N - 1) - 0.5) * m.span;
       const k = (j * N + i) * 4, h0 = m.h[j * N + i];
       data[k] = h0; data[k + 1] = this.shadowReq(x, z, stepScale); data[k + 2] = this.ao(x, z, h0, aoRadius); data[k + 3] = 1;
     }
+    return data;
+  }
+  static makeTexture(data, N) {
     const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.FloatType);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.needsUpdate = true;
     return tex;
   }
   bake() {
-    this.fineTex = this.bakeTexture(this.fine, 1.0, 120);
-    this.coarseTex = this.bakeTexture(this.coarse, 6.0, 900);
+    this.fineData = this.bakeData(this.fine, 1.0, 120);
+    this.coarseData = this.bakeData(this.coarse, 6.0, 900);
+    this.fineTex = TerrainData.makeTexture(this.fineData, this.fine.N);
+    this.coarseTex = TerrainData.makeTexture(this.coarseData, this.coarse.N);
+  }
+
+  // ---- compact serialisation of the baked maps (for the interactive build) ----
+  // per map: header {cx,cz,span,N, hMin,hMax, sMin,sMax}; channels quantised (u16 height, u16 shadow, u8 ao),
+  // row-delta encoded so that gzip packs them well.
+  serialize() {
+    const chunks = [], header = [];
+    for (const [m, d] of [[this.fine, this.fineData], [this.coarse, this.coarseData]]) {
+      const n = m.N * m.N; let hMin = 1e9, hMax = -1e9, sMin = 1e9, sMax = -1e9;
+      for (let i = 0; i < n; i++) { const h = d[i * 4], s = d[i * 4 + 1]; hMin = Math.min(hMin, h); hMax = Math.max(hMax, h); sMin = Math.min(sMin, s); sMax = Math.max(sMax, s); }
+      // quantisation steps: what the renderer can resolve (height 3 cm, shadow horizon 20 cm, AO 1/63)
+      hMax = hMin + Math.max(hMax - hMin, 1) ; sMax = sMin + Math.max(sMax - sMin, 1);
+      const hq = Math.max(0.03, (hMax - hMin) / 65535), sq = Math.max(0.2, (sMax - sMin) / 65535);
+      hMax = hMin + hq * 65535; sMax = sMin + sq * 65535;
+      const q = (v, a, st) => Math.round((v - a) / st);
+      const H = new Uint16Array(n), S = new Uint16Array(n), A = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { H[i] = q(d[i * 4], hMin, hq); S[i] = q(d[i * 4 + 1], sMin, sq); A[i] = Math.round(Math.min(1, Math.max(0, d[i * 4 + 2])) * 63) * 4; }
+      for (const arr of [H, S, A]) TerrainData.predict(arr, m.N, true);   // planar prediction residuals (wrapping)
+      header.push({ cx: m.cx, cz: m.cz, span: m.span, N: m.N, hMin, hMax, sMin, sMax });
+      chunks.push(H, S, A);
+    }
+    const hj = new TextEncoder().encode(JSON.stringify(header));
+    const total = 4 + hj.length + chunks.reduce((a, c) => a + c.byteLength, 0);
+    const out = new Uint8Array(total); new DataView(out.buffer).setUint32(0, hj.length, true); out.set(hj, 4);
+    let o = 4 + hj.length; for (const c of chunks) { out.set(new Uint8Array(c.buffer), o); o += c.byteLength; }
+    return out;
+  }
+  // in-place planar predictor: residual = v - (left + up - upLeft); encode=true -> residuals, false -> values
+  static predict(a, N, encode) {
+    const src = encode ? a.slice() : a;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i;
+      const l = i > 0 ? src[k - 1] : (j > 0 ? src[k - N] : 0), u = j > 0 ? src[k - N] : l, ul = (i > 0 && j > 0) ? src[k - N - 1] : u;
+      const p = l + u - ul;
+      a[k] = encode ? src[k] - p : a[k] + p;   // typed arrays wrap modulo 2^n
+    }
+  }
+  static fromBaked(bytes) {
+    const td = Object.create(TerrainData.prototype);
+    const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + hl)));
+    let o = 4 + hl;
+    const maps = header.map((hd) => {
+      const n = hd.N * hd.N;
+      const take = (Ctor) => { const a = new Ctor(n); new Uint8Array(a.buffer).set(bytes.subarray(o, o + n * Ctor.BYTES_PER_ELEMENT)); o += n * Ctor.BYTES_PER_ELEMENT; TerrainData.predict(a, hd.N, false); return a; };
+      const H = take(Uint16Array), S = take(Uint16Array), A = take(Uint8Array);
+      const h = new Float32Array(n), data = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        h[i] = hd.hMin + H[i] / 65535 * (hd.hMax - hd.hMin);
+        data[i * 4] = h[i]; data[i * 4 + 1] = hd.sMin + S[i] / 65535 * (hd.sMax - hd.sMin); data[i * 4 + 2] = A[i] / 252; data[i * 4 + 3] = 1;
+      }
+      return { m: { cx: hd.cx, cz: hd.cz, span: hd.span, N: hd.N, h }, data };
+    });
+    td.fine = maps[0].m; td.fineData = maps[0].data; td.coarse = maps[1].m; td.coarseData = maps[1].data;
+    td.fineTex = TerrainData.makeTexture(td.fineData, td.fine.N);
+    td.coarseTex = TerrainData.makeTexture(td.coarseData, td.coarse.N);
+    return td;
   }
 }
 
@@ -190,10 +252,30 @@ void terrainSurface(vec3 wp, vec3 gn, float ao, out vec3 alb, out float rough, o
   vec3 grassDry = vec3(0.46,0.38,0.17), grassGreen = vec3(0.20,0.28,0.09);
   vec3 grass = mix(grassDry, grassGreen, smoothstep(0.35,0.7, gN + (1.0-ao)*0.6));
   grass *= 0.8 + 0.35*mix(vnoise2(wp.xz*2.3), 0.5, smoothstep(0.15, 0.6, fw));
-  // wildflower specks near the lake
-  float fl = step(0.93, hash12(floor(wp.xz*3.0))) * smoothstep(60.0, 10.0, abs(h-lakeY-12.0)) * smoothstep(0.25, 0.08, fw);
-  grass = mix(grass, mix(vec3(0.8,0.75,0.6), vec3(0.6,0.25,0.5), hash12(floor(wp.xz*3.0)+3.)), fl*0.6);
   float grassBump = vnoise2(wp.xz*1.5)*0.12*smoothstep(0.5, 0.1, fw) + gN*0.5;
+  // close range (seen on foot): blade streaks, bare soil between tussocks, pebbles
+  float nearF = smoothstep(0.10, 0.025, fw);
+  if (nearF > 0.0) {
+    vec2 pc; vec2 pv = voronoi2(wp.xz*2.4, pc);
+    float peb = smoothstep(0.22, 0.12, pv.x + 0.08*vnoise2(wp.xz*20.0)) * step(0.9, hash12(pc));
+    vec3 soil = vec3(0.30,0.23,0.14) * (0.75 + 0.5*vnoise2(wp.xz*11.0));
+    // blade streaks only where the pixel footprint can resolve them (no moire)
+    float bw = smoothstep(0.03, 0.008, fw);
+    float blades = mix(0.45, vnoise2(wp.xz*vec2(23.0, 6.0) + vnoise2(wp.xz*3.0)*3.0) * vnoise2(wp.xz*vec2(6.0, 21.0)) * 1.6, bw);
+    float gaps = smoothstep(0.42, 0.18, vnoise2(wp.xz*4.2) + 0.35*mix(0.5, vnoise2(wp.xz*13.0), bw));
+    vec3 g2 = grass * (0.72 + 0.6*blades) * mix(vec3(1.0), vec3(0.85,1.05,0.8), vnoise2(wp.xz*0.7));
+    g2 = mix(g2, soil, gaps*0.55);
+    g2 = mix(g2, vec3(0.50,0.48,0.44)*(0.7 + 0.4*hash12(pc + 5.0)), peb*0.85);
+    grass = mix(grass, g2, nearF);
+    grassBump += nearF*(blades*0.03*bw - gaps*0.025 + peb*0.04*(1.0 - pv.x*4.0));
+  }
+  // wildflowers near the lake: speckles from afar, round blossoms up close
+  vec2 fcell = floor(wp.xz*3.0); float fh = hash12(fcell);
+  vec2 fo = fract(wp.xz*3.0) - 0.5 - (vec2(hash12(fcell+1.), hash12(fcell+2.)) - 0.5)*0.5;
+  float blossom = mix(0.6, smoothstep(0.17, 0.11, length(fo)), smoothstep(0.06, 0.02, fw));
+  float fl = step(0.93, fh) * smoothstep(60.0, 10.0, abs(h-lakeY-12.0)) * smoothstep(0.25, 0.08, fw) * blossom;
+  vec3 flc = mix(vec3(0.85,0.8,0.62), mix(vec3(0.62,0.26,0.52), vec3(0.85,0.62,0.18), step(0.6, hash12(fcell+4.))), step(0.45, hash12(fcell+3.)));
+  grass = mix(grass, flc, fl);
 
   // --- scree / gravel ---
   vec3 scree = mix(vec3(0.5,0.47,0.42), vec3(0.66,0.62,0.56), vnoise2(wp.xz*4.0)) * (0.8+0.3*mix(vnoise2(wp.xz*17.0), 0.5, smoothstep(0.03,0.15,fw)));

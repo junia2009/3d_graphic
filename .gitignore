@@ -4,3 +4,8 @@ out/tests/
 *.wav
 out/*.log
 out/OLYMPUS_1080p.mp4
+web/vendor/
+web/assets/terrain.bin.gz
+out/walk_audio/
+__pycache__/
+out/walk_tests/
