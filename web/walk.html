@@ -70,17 +70,16 @@
   #place.dim { opacity: .62; font-size: 15px; letter-spacing: .3em; }
   @media (pointer: coarse) { #place { top: calc(34px + env(safe-area-inset-top)); } }
   /* minimap (top right, north up) */
-  #minimap { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); width: 196px; height: 196px;
-    z-index: 7; border-radius: 50%; display: none; cursor: pointer; touch-action: none;
-    box-shadow: 0 0 0 1px rgba(232,207,148,.55), 0 0 0 4px rgba(0,0,0,.25), 0 4px 18px rgba(0,0,0,.45); }
+  /* the map sits inside a gilded frame (mapframe.js) that reaches 46% of its radius beyond it */
+  #minimap { position: fixed; top: calc(60px + env(safe-area-inset-top)); right: calc(60px + env(safe-area-inset-right)); width: 176px; height: 176px;
+    z-index: 7; border-radius: 50%; display: none; cursor: pointer; touch-action: none; }
   #minimap canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
-  #minimap b { position: absolute; top: -7px; left: 50%; transform: translateX(-50%); font: 700 10px/14px var(--sans); color: #17120a;
-    background: var(--gold2); border-radius: 7px; padding: 0 4px; pointer-events: none; }
+  #minimap canvas.frame { position: absolute; left: -23%; top: -23%; width: 146%; height: 146%; border-radius: 0; pointer-events: none; }
   .playing.map-on #minimap { display: block; }
-  .map-on #place { right: 226px; left: 70px; }
+  .map-on #place { right: 270px; left: 70px; }
   @media (max-width: 640px) {
-    #minimap { width: 124px; height: 124px; }
-    .map-on #place { right: 150px; left: 62px; font-size: 17px; letter-spacing: .14em; }
+    #minimap { width: 112px; height: 112px; top: calc(42px + env(safe-area-inset-top)); right: calc(40px + env(safe-area-inset-right)); }
+    .map-on #place { right: 186px; left: 62px; font-size: 17px; letter-spacing: .14em; }
     .map-on #place.dim { font-size: 13px; }
   }
   #fps { position: fixed; top: 10px; right: 12px; z-index: 5; font: 11px/1.3 ui-monospace, monospace; color: rgba(255,255,255,.6); display: none; text-align: right; }

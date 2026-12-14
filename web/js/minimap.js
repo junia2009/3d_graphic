@@ -2,6 +2,7 @@
 // The base image is shaded once from the terrain data (hillshade over meadow / rock / lake / cloud-sea colours);
 // on top: the sanctuaries with their god's name, the summit monuments, the falls, and the player as an arrow.
 // Places outside the map are pinned to its rim so you can see which way to go. Tap / click it to zoom.
+import { drawFrame, FRAME_K } from './mapframe.js';
 import { LAKE, TEMPLE, BRAZIER, THOLOS, STOA, OUTLET_X, CLOUD, SHRINES, SUN_DIR } from './world.js';
 
 const REGION = { x0: -760, x1: 1060, z0: -860, z1: 760 };   // what the base image covers (metres)
@@ -12,7 +13,7 @@ export function createMinimap(td, ctx) {
   // ---------- DOM ----------
   const wrap = document.createElement('div'); wrap.id = 'minimap';
   const cv = document.createElement('canvas'); wrap.appendChild(cv);
-  const north = document.createElement('b'); north.textContent = 'N'; wrap.appendChild(north);
+  const fc = document.createElement('canvas'); fc.className = 'frame'; wrap.appendChild(fc);
   document.body.appendChild(wrap);
   const g = cv.getContext('2d');
 
@@ -69,7 +70,10 @@ export function createMinimap(td, ctx) {
   const resize = () => {
     size = wrap.clientWidth; dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = cv.height = Math.round(size * dpr);
+    fc.width = fc.height = Math.round(size * FRAME_K * dpr);
+    redrawFrame();
   };
+  const redrawFrame = () => { if (size) drawFrame(fc, size / 2 * dpr, dpr, `${ZOOMS[zoom] * 2} m`); };
   const setOn = (v) => {
     on = v; localStorage.setItem('olympus.map', v ? 'on' : 'off');
     document.body.classList.toggle('map-on', v);
@@ -77,7 +81,7 @@ export function createMinimap(td, ctx) {
     if (v) resize();
   };
   for (const b of document.querySelectorAll('#mapopt button')) b.onclick = () => setOn(b.dataset.map === 'on');
-  const cycle = () => { zoom = (zoom + 1) % ZOOMS.length; };
+  const cycle = () => { zoom = (zoom + 1) % ZOOMS.length; redrawFrame(); };
   wrap.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); cycle(); });
   addEventListener('resize', () => on && resize());
   setOn(on);
@@ -98,7 +102,12 @@ export function createMinimap(td, ctx) {
       // base image, north up: screen x = east (+x), screen y = south (+z)
       g.imageSmoothingEnabled = true;
       g.drawImage(base, (P.x - R - REGION.x0) / PX, (P.z - R - REGION.z0) / PX, 2 * R / PX, 2 * R / PX, 0, 0, S, S);
-      g.fillStyle = 'rgba(10,12,16,0.12)'; g.fillRect(0, 0, S, S);
+      // antique toning: a warm wash, darkening towards the rim like an old engraved map under glass
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(236,220,190)'; g.fillRect(0, 0, S, S);
+      g.globalCompositeOperation = 'source-over';
+      const vg = g.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2);
+      vg.addColorStop(0, 'rgba(20,12,4,0)'); vg.addColorStop(0.8, 'rgba(20,12,4,0.18)'); vg.addColorStop(1, 'rgba(20,12,4,0.55)');
+      g.fillStyle = vg; g.fillRect(0, 0, S, S);
       // markers; those beyond the rim are pinned to it (no label)
       const fs = Math.round(10.5 * dpr);
       g.font = `600 ${fs}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'top';
@@ -136,9 +145,10 @@ export function createMinimap(td, ctx) {
       g.beginPath(); g.moveTo(0, -a * 1.4); g.lineTo(a, a); g.lineTo(0, a * 0.45); g.lineTo(-a, a); g.closePath();
       g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 1.5 * dpr; g.fill(); g.stroke();
       g.restore();
-      // scale bar text
-      g.font = `500 ${Math.round(9 * dpr)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = 'rgba(255,255,255,0.75)';
-      g.fillText(`${R * 2}m`, S / 2, S - 6 * dpr);
+      // a faint glint across the glass
+      const gl = g.createLinearGradient(0, 0, S, S);
+      gl.addColorStop(0, 'rgba(255,255,255,0.10)'); gl.addColorStop(0.35, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+      g.save(); g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.clip(); g.fillStyle = gl; g.fillRect(0, 0, S, S); g.restore();
     },
   };
 }
