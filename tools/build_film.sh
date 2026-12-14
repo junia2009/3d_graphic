@@ -30,10 +30,10 @@ nice -n 19 ffmpeg -y -loglevel error -i $OUT/OLYMPUS_film_1080p.mp4 -vf "scale=1
   -maxrate 3M -bufsize 6M -pix_fmt yuv420p -profile:v main -level 4.0 -c:a aac -b:a 160k -ac 2 -movflags +faststart $OUT/OLYMPUS_film_mobile_720p.mp4
 
 # 4) stills
-for f in ${STILLS:-0360 0470 0720 0880 1010 1120 1500 1640 1890 2010}; do
+for f in ${STILLS:-0180 0360 0470 0700 0780 0880 1200 1490 1630 1890}; do
   ffmpeg -y -loglevel error -i $OUT/frames/f_$f.png -q:v 2 $OUT/stills/film_$f.jpg
 done
-ffmpeg -y -loglevel error -i $OUT/frames/f_${POSTER:-2010}.png -vf scale=1280:-1 -q:v 3 $OUT/stills/film_poster.jpg
+ffmpeg -y -loglevel error -i $OUT/frames/f_${POSTER:-2030}.png -vf scale=1280:-1 -q:v 3 $OUT/stills/film_poster.jpg
 
 # 5) inspection (dark spans: fade-in, the descent into the cave and the Underworld, the end card; cuts between shots)
 python3 tools/inspect_frames.py $OUT/frames $OUT/audio.wav 2160 90 "0-1.1,52.4-81.7,88.4-90" \

@@ -1,0 +1,24 @@
+frames found: 2160 (expected 2160)
+missing: none
+mean luminance: min 0.003 max 0.555 avg 0.296
+frame issues: none
+
+audio: 48000 Hz, 2 ch, 90.000 s, peak 0.940 (-0.54 dBFS), rms -14.6 dBFS
+clipped samples: 0
+NaN: False
+   0- 6s  rms  -17.4 dBFS  L/R balance 1.21
+   6-12s  rms  -15.5 dBFS  L/R balance 1.02
+  12-18s  rms  -15.2 dBFS  L/R balance 1.03
+  18-24s  rms  -14.0 dBFS  L/R balance 0.99
+  24-30s  rms  -12.5 dBFS  L/R balance 0.99
+  30-36s  rms  -13.3 dBFS  L/R balance 1.04
+  36-42s  rms  -22.0 dBFS  L/R balance 0.89
+  42-48s  rms  -18.0 dBFS  L/R balance 1.09
+  48-54s  rms  -12.2 dBFS  L/R balance 1.11
+  54-60s  rms  -19.8 dBFS  L/R balance 1.36
+  60-66s  rms  -17.0 dBFS  L/R balance 1.43
+  66-72s  rms  -10.0 dBFS  L/R balance 1.12
+  72-78s  rms  -16.2 dBFS  L/R balance 1.31
+  78-84s  rms  -13.5 dBFS  L/R balance 1.06
+  84-90s  rms  -18.5 dBFS  L/R balance 0.90
+last 0.5 s rms -48.9 dBFS (reverb tail present)

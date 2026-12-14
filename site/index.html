@@ -112,8 +112,8 @@
     <span class="walk-d">この映像の世界をブラウザでリアルタイムに散策できます。神殿の中へ、ポセイドンの巨像へ、洞穴から冥界へ。ホーム画面に追加すれば、アプリとしてオフラインでも遊べます。</span>
   </a>
   <p class="dl">
-    <a href="media/OLYMPUS_film_1080p.mp4" download>1080p をダウンロード（@SIZE1080@）</a>
-    <a href="media/OLYMPUS_film_720p.mp4" download>スマートフォン用 720p（@SIZE720@）</a>
+    <a href="media/OLYMPUS_film_1080p.mp4" download>1080p をダウンロード（78MB）</a>
+    <a href="media/OLYMPUS_film_720p.mp4" download>スマートフォン用 720p（25MB）</a>
     <a href="media/OLYMPUS_1080p.mp4">初版（24 秒）</a>
     <a href="https://github.com/junia2009/3d_graphic">ソースコード</a>
   </p>
@@ -138,13 +138,22 @@
     <h2>Stills</h2>
     <p class="lead">完成フレームから抜き出した 1920×1080 の静止画。クリックで拡大します。</p>
     <div class="gallery">
-@STILLS@
+      <figure><img src="media/film_0180.jpg" alt="雲海に浮かぶオリンポス" loading="lazy"><figcaption>雲海の島</figcaption></figure>
+      <figure><img src="media/film_0360.jpg" alt="湖の小島に立つポセイドンの青銅の巨像" loading="lazy"><figcaption>ポセイドンの巨像</figcaption></figure>
+      <figure><img src="media/film_0470.jpg" alt="ポセイドン神殿の破風、黄金の三叉槍とイルカ" loading="lazy"><figcaption>海神の神殿</figcaption></figure>
+      <figure><img src="media/film_0700.jpg" alt="ゼウス神殿の列柱回廊をすり抜ける" loading="lazy"><figcaption>列柱の回廊</figcaption></figure>
+      <figure><img src="media/film_0780.jpg" alt="夕陽を浴びるゼウスの神殿" loading="lazy"><figcaption>ゼウスの神殿</figcaption></figure>
+      <figure><img src="media/film_0880.jpg" alt="ヘパイストスの鍛冶場の熾火" loading="lazy"><figcaption>鍛冶の神の炉</figcaption></figure>
+      <figure><img src="media/film_1200.jpg" alt="青い炎の石柱と冥界への洞穴" loading="lazy"><figcaption>冥界の入口</figcaption></figure>
+      <figure><img src="media/film_1490.jpg" alt="ステュクスを渡るカロンの舟" loading="lazy"><figcaption>ステュクスの渡し</figcaption></figure>
+      <figure><img src="media/film_1630.jpg" alt="冥府の門を守る三つ首のケルベロス" loading="lazy"><figcaption>ケルベロス</figcaption></figure>
+      <figure><img src="media/film_1890.jpg" alt="ハデスとペルセポネの玉座" loading="lazy"><figcaption>冥界の王と女王</figcaption></figure>
     </div>
   </section>
 
   <section>
     <h2>How it was made</h2>
-    <p class="lead">GPU のないマシンで、ヘッドレス Chromium の WebGL2 を使って 1 フレームずつ描画しました（全 2160 フレーム。4 本並列で @RENDERTIME@）。</p>
+    <p class="lead">GPU のないマシンで、ヘッドレス Chromium の WebGL2 を使って 1 フレームずつ描画しました（全 2160 フレーム。SwiftShader はブラウザ 1 つにつき CPU 1 コアなので、4 本のブラウザで並列に描画して約 1 時間半）。</p>
     <div class="cols">
       <div><h3>地形</h3><p>ドメインワープしたリッジノイズに石灰岩の段丘を重ね、15 万滴の水滴による侵食シミュレーションで谷筋を刻んだ高さマップ。太陽の地平線シャドウと AO も事前に焼き込んでいます。</p></div>
       <div><h3>大気と雲</h3><p>物理ベースの Nishita 散乱で空を生成。雲海は Perlin-Worley ノイズのボリュームをレイマーチし、多重散乱の近似と地形の影を反映。高さフォグと光芒も加えています。</p></div>
