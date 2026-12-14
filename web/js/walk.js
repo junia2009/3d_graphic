@@ -8,6 +8,7 @@ import { createCloudMaterial } from './clouds.js';
 import { createLake, createWaterfall } from './water.js';
 import { buildTemple, buildBrazier, buildSanctum, T as TD } from './temple.js';
 import { WalkAudio } from './walkaudio.js';
+import { createMinimap } from './minimap.js';
 
 // ------------------------------------------------------------------ settings
 const qs = new URLSearchParams(location.search);
@@ -173,6 +174,7 @@ function bindInput(onToggleFly, onReset, onMute, onPause) {
     if (e.code === 'KeyF') onToggleFly();
     if (e.code === 'KeyR') onReset();
     if (e.code === 'KeyM') onMute();
+    if (e.code === 'KeyN') window.__walk?.ctx.minimap?.zoom();
     if (e.code === 'KeyP') { const f = $('fps'); f.style.display = f.style.display === 'block' ? 'none' : 'block'; }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -290,6 +292,7 @@ async function init() {
   for (const [mod, msg, p] of stages) { status(msg, p); await tick(); const m = await import(mod); if (m.setup) await m.setup(ctx); }
 
   const col = new Collider(td); buildColliders(col, ctx);
+  const minimap = createMinimap(td, ctx); ctx.minimap = minimap;
 
   // every material uniform that depends on the drawing-buffer size
   const resUniforms = [];
@@ -562,6 +565,7 @@ async function init() {
 
     // HUD timers, place names
     if (hudT > 0 && (hudT -= dt) <= 0) $('hud').classList.remove('show');
+    minimap.update(P, pl.yaw);
     const pn = places(P);
     if (pn !== placeName) { placeName = pn; placeT = pn ? 4 : 0; const el = $('place'); el.classList.remove('dim'); if (pn) { el.textContent = pn; el.classList.add('show'); } else el.classList.remove('show'); }
     if (placeT > 0 && (placeT -= dt) <= 0) $('place').classList.add('dim');   // stays readable while you are there
