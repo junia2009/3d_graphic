@@ -331,7 +331,7 @@ export function createTerrainMaterial(td, envMap) {
   snow.snowMask.value.needsUpdate = true;
   mat.userData.snow = snow;
   // optional opening for a cave mouth (walk mode, see underworld.js): a box along -x, its floor sloping down
-  const cave = { caveA: { value: new THREE.Vector4(0, 0, 0, 0) }, caveB: { value: new THREE.Vector4(0, 0, 0, 0) } };
+  const cave = { caveA: { value: new THREE.Vector4(0, 0, 0, 0) }, caveB: { value: new THREE.Vector4(0, 0, 0, 0) }, caveC: { value: new THREE.Vector4(0, 0, 0, 0) } };
   mat.userData.cave = cave;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mu, snow, cave, {
@@ -341,9 +341,10 @@ export function createTerrainMaterial(td, envMap) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix*vec4(transformed,1.)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;\nuniform sampler2D snowMask; uniform vec4 snowRect; uniform vec4 caveA; uniform vec4 caveB;\n' + NOISE + MAPS_GLSL + TERRAIN_SURFACE_GLSL + '\nfloat gTerrSh; float gAO;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;\nuniform sampler2D snowMask; uniform vec4 snowRect; uniform vec4 caveA; uniform vec4 caveB; uniform vec4 caveC;\n' + NOISE + MAPS_GLSL + TERRAIN_SURFACE_GLSL + '\nfloat gTerrSh; float gAO;')
       .replace('#include <map_fragment>', `
-        if (caveB.w > 0.5 && vWP.x > caveA.x && vWP.x < caveA.y && abs(vWP.z - caveA.z) < caveA.w
+        // (caveC: the paved dromos in front of the door, x up to caveC.x, half-width caveC.y)
+        if (caveB.w > 0.5 && vWP.x > caveA.x && vWP.x < max(caveA.y, caveC.x) && abs(vWP.z - caveA.z) < (vWP.x < caveA.y ? caveA.w : caveC.y)
             && vWP.y < caveB.x - max(0.0, caveA.y - 2.0 - vWP.x)*caveB.y + caveB.z) discard;
         vec4 tsm = terrainSample(vWP.xz);
         gAO = clamp(tsm.z, 0.0, 1.0);

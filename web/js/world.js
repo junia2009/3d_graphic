@@ -22,7 +22,7 @@ export const SHRINES = {
   hera: { x: -123, z: 52, r: 15 }, athena: { x: 42, z: -124, r: 8 }, poseidon: { x: 342, z: 80, r: 28, herm: [318, 99] },
   aphrodite: { x: 340, z: -92, r: 7 }, hephaestus: { x: -86, z: -326, r: 9 }, artemis: { x: 96, z: 156, r: 6 },
   demeter: { x: -314, z: 70, r: 6 }, dionysus: { x: -236, z: 174, r: 6 },
-  hades: { x: -188, z: 218, r: 8, herm: [-180, 207] },   // the cave to the Underworld (underworld.js)
+  hades: { x: -178, z: 218, r: 13, herm: [-180, 205] },   // the cave to the Underworld (underworld.js)
 };
 // herms (Hermes' waymarkers): one on the approach to every sanctuary, on the side facing the summit
 export const HERMS = Object.values(SHRINES).map(({ x, z, r, herm }) => { if (herm) return herm; const d = Math.hypot(x, z); return [x - x / d * (r + 5) + z / d * 3, z - z / d * (r + 5) - x / d * 3]; });

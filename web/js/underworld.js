@@ -22,7 +22,8 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 // ------------------------------------------------------------------ the cave on the island
 export const CAVE = { x1: -195.5, x0: -228.5, z: 218, hw: 2.4, y1: 1346.3, tread: 0.55, rise: 0.2 };
-const LAND = 2.0;   // the landing inside the door before the first step
+const LAND = 2.0;
+export const DROMOS = { len: 9.8, hw: 3.72 };   // the paved approach between the dromos walls   // the landing inside the door before the first step
 export const caveFloor = (x) => { const s = CAVE.x1 - LAND - x; return s <= 0 ? CAVE.y1 : CAVE.y1 - CAVE.rise * Math.ceil(s / CAVE.tread); };
 const caveLine = (x) => CAVE.y1 - Math.max(0, CAVE.x1 - LAND - x) * CAVE.rise / CAVE.tread;
 
@@ -164,6 +165,11 @@ export async function setup(ctx) {
     }
     // threshold
     put(new THREE.BoxGeometry(1.2, 0.3, 4.6), x1 - 0.2, y1 - 0.25, zc, ston);
+    // the dromos is paved level with the threshold (the hill's slope is cut away between its walls)
+    for (let k = 0; k < 13; k++) for (let j = 0; j < 5; j++) {
+      const w = 1.52, d = (2 * DROMOS.hw) / 5, v = 0.36 + 0.05 * Math.sin(k * 3.1 + j * 1.7);
+      put(new THREE.BoxGeometry(w * 0.97, 0.6, d * 0.96), x1 + 0.1 + (k + 0.5) * (DROMOS.len / 13), y1 - 0.6 - 0.02 * ((k + j) % 2), zc - DROMOS.hw + (j + 0.5) * d, [v, v * 0.9, v * 0.8]);
+    }
     // the dromos: two walls of great blocks stepping down towards the apron
     for (const sz of [-1, 1]) for (let k = 0; k < 6; k++) {
       const h = k < 5 ? 4.3 + 0.2 * Math.sin(k * 2.1) : 3.0, xa = x1 + 0.6 + k * 1.5;
@@ -220,6 +226,7 @@ export async function setup(ctx) {
     const tm = ctx.terrain.material;
     tm.userData.cave.caveA.value.set(CAVE.x0 - 9, x1, zc, CAVE.hw + 0.05);
     tm.userData.cave.caveB.value.set(y1, CAVE.rise / CAVE.tread, 4.75, 1);
+    tm.userData.cave.caveC.value.set(x1 + DROMOS.len, DROMOS.hw, 0, 0);
   }
 
   // =========================== the Underworld ===========================
@@ -685,8 +692,12 @@ export async function setup(ctx) {
     update(dt, t, pl, onMsg) {
       let msg = '';
       // ferry: step aboard and Charon pushes off; the crossing takes about fifteen seconds
-      const aboard = onBoat(pl.p.x, pl.p.z) && Math.abs(pl.p.y - (BOAT.deck + 0.05)) < 0.6;
-      if (ferry.state === 'N' || ferry.state === 'S') {
+      const aboard = !pl.film && onBoat(pl.p.x, pl.p.z) && Math.abs(pl.p.y - (BOAT.deck + 0.05)) < 0.6;
+      if (pl.film) {   // the film drives the crossing by its own clock: 0 = north jetty, 1 = south jetty
+        const e = Math.min(1, Math.max(0, pl.ferry ?? 0)), s = e * e * (3 - 2 * e);
+        boat.position.z = BOAT.zN + (BOAT.zS - BOAT.zN) * s;
+        boat.rotation.z = 0.015 * Math.sin(t * 0.9); boat.position.y = BOAT.deck + 0.04 * Math.sin(t * 1.3);
+      } else if (ferry.state === 'N' || ferry.state === 'S') {
         ferry.wait = aboard ? ferry.wait + dt : 0;
         if (ferry.wait > 1.4) { ferry.from = ferry.state; ferry.state = 'go'; ferry.t = 0; msg = ferry.from === 'N' ? 'カロンが舟を出す…' : 'カロンが生者の岸へ舟を返す…'; }
       } else {
@@ -753,6 +764,6 @@ export async function setup(ctx) {
     },
   };
   ctx.underworld = realm;
-  ctx.cave = { ...CAVE, floor: caveFloor, walls: caveCol.walls, inTunnel: (x, z) => x < CAVE.x1 && x > CAVE.x0 - 8 && Math.abs(z - CAVE.z) < CAVE.hw };
+  ctx.cave = { ...CAVE, dromos: DROMOS, floor: caveFloor, walls: caveCol.walls, inDromos: (x, z) => x >= CAVE.x1 && x < CAVE.x1 + DROMOS.len && Math.abs(z - CAVE.z) < DROMOS.hw, inTunnel: (x, z) => x < CAVE.x1 && x > CAVE.x0 - 8 && Math.abs(z - CAVE.z) < CAVE.hw };
   window.registerExtra({ update(t) { for (const m of timed) m.uniforms.time.value = t; } });
 }

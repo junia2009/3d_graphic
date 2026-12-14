@@ -1,6 +1,7 @@
 // Headless render driver: loads the WebGL page in Chromium (SwiftShader) and writes PNG frames.
 // usage: node tools/render.js --frames 0-575 --out out/frames      (final)
 //        node tools/render.js --times 1.5,8,12 --out out/tests --scale 0.5  (test stills)
+//        --page film.html  renders the long film (web/film.html) instead of the 24 s cut (web/index.html)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright'); // global install (matches the bundled Chromium)
@@ -30,7 +31,7 @@ page.on('console', m => { const t = m.text(); if (!t.includes('GPU stall')) cons
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 const q = new URLSearchParams({ w: W, h: H, ...(args.debug ? { debug: args.debug } : {}), ...(args.quality ? { quality: args.quality } : {}), ...(args.q ? Object.fromEntries(String(args.q).split('&').map(kv => kv.split('='))) : {}) });
 const t0 = Date.now();
-await page.goto(`http://localhost:${port}/web/index.html?${q}`, { waitUntil: 'domcontentloaded', timeout: 0 });
+await page.goto(`http://localhost:${port}/web/${args.page || 'index.html'}?${q}`, { waitUntil: 'domcontentloaded', timeout: 0 });
 await page.waitForFunction('window.READY === true || window.FAILED', null, { timeout: 0, polling: 500 });
 if (await page.evaluate('window.FAILED')) { console.log('init failed'); process.exit(1); }
 console.log(`init ${((Date.now() - t0) / 1000).toFixed(1)}s`);

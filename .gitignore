@@ -10,3 +10,7 @@ out/walk_audio/
 __pycache__/
 out/walk_tests/
 _site/
+out/film/frames/
+out/film/test/
+out/film/*.log
+out/film/OLYMPUS_film_1080p.mp4

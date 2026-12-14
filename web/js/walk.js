@@ -191,6 +191,7 @@ function buildColliders(col, ctx) {
   const cv = ctx.cave;
   if (cv) {
     col.holes.push({ x0: cv.x0 - 9, x1: cv.x1, z0: cv.z - cv.hw, z1: cv.z + cv.hw, h: (x) => cv.floor(x) });
+    col.holes.push({ x0: cv.x1, x1: cv.x1 + cv.dromos.len, z0: cv.z - cv.dromos.hw, z1: cv.z + cv.dromos.hw, h: () => cv.y1 });
     // trees and boulders on the hill above must not reach down into the tunnel
     const X0 = cv.x0 - 9, X1 = cv.x1 - 0.5, Z0 = cv.z - cv.hw - 0.6, Z1 = cv.z + cv.hw + 0.6;
     for (const [k, a] of col.grid) col.grid.set(k, a.filter((o) => o.t === 0
