@@ -12,14 +12,16 @@ import { WalkAudio } from './walkaudio.js';
 // ------------------------------------------------------------------ settings
 const qs = new URLSearchParams(location.search);
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+// maxH: internal render height (scaled further by the dynamic-resolution step); out: cap on the displayed
+// resolution, which the final pass reaches with a bicubic + contrast-adaptive-sharpening upscale
 const PRESETS = {
-  low: { maxH: 540, samples: 0, shadow: 2048, tres: 640, grass: 0.35, near: [14, 0.5] },
-  mid: { maxH: 720, samples: 2, shadow: 2048, tres: 900, grass: 0.7, near: [22, 0.42] },
-  high: { maxH: 1080, samples: 4, shadow: 4096, tres: 1200, grass: 1.0, near: [28, 0.38] },
+  low: { maxH: 600, out: 1080, sharp: 0.55, samples: 0, shadow: 2048, tres: 640, grass: 0.35, near: [14, 0.5] },
+  mid: { maxH: 900, out: 1440, sharp: 0.45, samples: 2, shadow: 2048, tres: 900, grass: 0.7, near: [22, 0.42] },
+  high: { maxH: 1260, out: 2160, sharp: 0.35, samples: 4, shadow: 4096, tres: 1200, grass: 1.0, near: [28, 0.38] },
 };
 const QKEY = qs.get('q') || localStorage.getItem('olympus.quality') || (IS_TOUCH ? 'low' : 'mid');
 const Q = PRESETS[QKEY] || PRESETS.mid;
-const SCALES = [1.0, 0.85, 0.72, 0.6, 0.5, 0.42];
+const SCALES = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
 const EYE = 1.65, RADIUS = 0.35, STEP = 0.62, GRAV = 22, JUMP = 6.8;
 const WALK = 4.6, RUN = 10.5, FLY = 28, FLY_FAST = 95;
 const SPAWN = { x: 86, z: 0.5, yaw: Math.PI / 2, pitch: 0.02 };   // on the processional way, facing the temple
@@ -216,13 +218,20 @@ async function init() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 
   let scaleIdx = 0;
-  const target = () => {
+  // display (drawing-buffer) size: the screen's real pixels, capped per preset
+  const display = () => {
     const dpr = Math.min(devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
-    const h = Math.max(240, Math.round(Math.min(Q.maxH, vh * dpr) * SCALES[scaleIdx]));
+    const h = Math.round(Math.min(Q.out, vh * dpr));
     return [Math.round(h * vw / vh), h];
   };
-  let [W, H] = target();
-  renderer.setSize(W, H, false);
+  // internal render size: what the scene, clouds and post passes are rendered at
+  const target = () => {
+    const [, dh] = display();
+    const h = Math.max(240, Math.round(Math.min(Q.maxH, dh) * SCALES[scaleIdx]));
+    return [Math.round(h * innerWidth / innerHeight), h];
+  };
+  let [W, H] = target(), [DW, DH] = display();
+  renderer.setSize(DW, DH, false);
 
   const scene = new THREE.Scene(), fxScene = new THREE.Scene();
   const sky = createSky(renderer);
@@ -248,6 +257,9 @@ async function init() {
   const fogUniforms = { fogA: { value: 1 / 9000 }, fogB: { value: 1 / 900 }, fogH0: { value: 1500 }, fogExt: { value: new THREE.Vector3(0.75, 0.95, 1.25) } };
   const post = new Post(renderer, W, H, { fogUniforms, sunDir, skyTex: sky.texture, sunCol, mapU: mapUniforms(td), samples: Q.samples, motionBlur: false });
   post.finalMat.uniforms.blurScale.value = 0;
+  post.finalMat.uniforms.grainAmt.value = 0.011;
+  post.finalMat.uniforms.sCurve.value = 0.3;   // grain is drawn at display resolution: keep it fine and light
+  post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1, 0.4 + (DH / H - 1));
   const cloudMat = createCloudMaterial({ camU: post.camU, fogU: fogUniforms, mapU: mapUniforms(td), skyTex: sky.texture, sunDir, sunCol });
 
   status('神殿と聖火台を建立中…', 0.55); await tick();
@@ -272,8 +284,9 @@ async function init() {
   const scanRes = (root) => root.traverse((o) => { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m?.uniforms?.res?.value?.isVector2) resUniforms.push(m.uniforms.res); });
   scanRes(scene); scanRes(fxScene);
   const resize = () => {
-    [W, H] = target();
-    renderer.setSize(W, H, false); post.setSize(W, H);
+    [W, H] = target(); [DW, DH] = display();
+    renderer.setSize(DW, DH, false); post.setSize(W, H);
+    post.finalMat.uniforms.sharp.value = Q.sharp * Math.min(1, 0.4 + (DH / H - 1));
     lake.rt.setSize(Math.ceil(W / 2), Math.ceil(H / 2));
     for (const u of resUniforms) u.value.set(W, H);
     lake.mat.uniforms.res.value.set(W, H);
@@ -526,10 +539,10 @@ async function init() {
     fpsAcc += dt; fpsN++; fpsT += dt;
     if (fpsT > 1.0) {
       const fps = fpsN / fpsAcc;
-      $('fps').textContent = `${fps.toFixed(0)} fps · ${W}×${H} · ${QKEY}`;
+      $('fps').textContent = `${fps.toFixed(0)} fps · ${W}×${H} → ${DW}×${DH} · ${QKEY}`;
       if (now - lastScale > 2500) {
-        if (fps < 40 && scaleIdx < SCALES.length - 1) { if (!slowSince) slowSince = now; if (now - slowSince > 1500) { scaleIdx++; resize(); lastScale = now; slowSince = 0; } }
-        else if (fps > 57 && scaleIdx > 0) { scaleIdx--; resize(); lastScale = now; slowSince = 0; }
+        if (fps < 45 && scaleIdx < SCALES.length - 1) { if (!slowSince) slowSince = now; if (now - slowSince > 1200) { scaleIdx++; resize(); lastScale = now; slowSince = 0; } }
+        else if (fps > 58 && scaleIdx > 0 && now - lastScale > 4000) { scaleIdx--; resize(); lastScale = now; slowSince = 0; }
         else slowSince = 0;
       }
       fpsAcc = fpsN = fpsT = 0;

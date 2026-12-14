@@ -140,7 +140,30 @@ export class Post {
       uniform vec2 sunScreen; uniform float sunVis; uniform vec2 res; uniform float bloomStr; uniform float aberr;
       varying vec2 vUv;
       vec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }
+      uniform vec2 srcTexel; uniform float sharp; uniform float grainAmt; uniform float sCurve;
       vec3 sampleC(vec2 uv){ return texture2D(tComp, uv).rgb; }
+      // upscaling from the internal render resolution to the display: Catmull-Rom bicubic (9 taps folded into 5
+      // bilinear fetches) followed by contrast-adaptive sharpening clamped to the local range (no halos)
+      vec3 upscale(vec2 uv){
+        vec2 sp = uv / srcTexel - 0.5, t1 = floor(sp) + 0.5, f = sp - floor(sp);
+        vec2 w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f), w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f);
+        vec2 w12 = w1 + w2, o12 = w2 / w12;
+        vec2 p0 = (t1 - 1.0)*srcTexel, p3 = (t1 + 2.0)*srcTexel, p12 = (t1 + o12)*srcTexel;
+        vec3 c = sampleC(vec2(p12.x, p0.y))*w12.x*w0.y
+               + sampleC(vec2(p0.x, p12.y))*w0.x*w12.y + sampleC(p12)*w12.x*w12.y + sampleC(vec2(p3.x, p12.y))*w3.x*w12.y
+               + sampleC(vec2(p12.x, p3.y))*w12.x*w3.y;
+        c /= w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y;
+        if (sharp > 0.0) {
+          vec3 n = sampleC(uv + vec2(0., -srcTexel.y)), s = sampleC(uv + vec2(0., srcTexel.y));
+          vec3 e = sampleC(uv + vec2(srcTexel.x, 0.)), w = sampleC(uv + vec2(-srcTexel.x, 0.));
+          vec3 mn = min(min(n, s), min(e, w)), mx = max(max(n, s), max(e, w));
+          mn = min(mn, c); mx = max(mx, c);
+          // CAS-style weight: less sharpening where local contrast is already high
+          vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0));
+          c = clamp(c + (c - 0.25*(n + s + e + w)) * amp * sharp, mn, mx);
+        }
+        return max(c, 0.0);
+      }
       void main(){
         // ---- camera motion blur (reprojection) ----
         float d = texture2D(tDepth, vUv).r;
@@ -150,8 +173,7 @@ export class Post {
         float vl = length(vel*res); if (vl > 60.) vel *= 60./vl;
         vec3 col = vec3(0.); float jit = hash12(gl_FragCoord.xy + frame*3.7) - 0.5;
         const int NB = ${ctx.motionBlur === false ? 1 : 12};
-        for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }
-        col /= float(NB);
+        ${ctx.motionBlur === false ? 'col = upscale(vUv);' : 'for(int i=0;i<NB;i++){ float t = (float(i)+0.5+jit)/float(NB) - 0.5; col += sampleC(vUv + vel*t); }\n        col /= float(NB);'}
         ${ctx.debug === 'nan' ? `{ vec3 c0 = sampleC(vUv); bool bad = any(isnan(c0)) || any(isinf(c0)) || max(c0.r,max(c0.g,c0.b)) > 60000.; bool neg = min(c0.r,min(c0.g,c0.b)) < 0.0;
           vec3 cb = texture2D(tBloom, vUv).rgb; bool bb = !(cb.r==cb.r) || !(cb.g==cb.g) || !(cb.b==cb.b);
           if (bad) { gl_FragColor = vec4(1,0,0,1); return; } if (neg) { gl_FragColor = vec4(0,0,1,1); return; } if (bb) { gl_FragColor = vec4(1,1,0,1); return; } }` : ''}
@@ -178,6 +200,8 @@ export class Post {
         float l2 = dot(col, vec3(0.2126,0.7152,0.0722));
         col = mix(vec3(l2), col, 1.08);
         col = pow(col, vec3(1.0/2.2));
+        // optional S-curve (interactive viewer): restores mid-tone contrast that the haze veils
+        if (sCurve > 0.0) col = mix(col, col*col*(3.0 - 2.0*col), sCurve);
         // vignette
         col *= mix(1.0, 0.58, smoothstep(0.15, 0.9, length(cc*vec2(1.0,0.8))*1.35));
         // titles
@@ -185,13 +209,14 @@ export class Post {
         if (titleA > 0.0) { vec4 tt = texture2D(tTitle, vUv); col = mix(col, tt.rgb, tt.a*titleA); }
         // film grain (luma-weighted)
         float gr = hash12(gl_FragCoord.xy*1.37 + frame*91.7) + hash12(gl_FragCoord.xy*0.71 - frame*13.1) - 1.0;
-        col += gr*0.022*(0.4 + 0.6*(1.0-l2));
+        col += gr*grainAmt*(0.4 + 0.6*(1.0-l2));
         // dither
         col += (hash12(gl_FragCoord.xy + 0.5*frame) - 0.5)/255.;
         gl_FragColor = vec4(clamp(col,0.,1.), 1.);
       }`, { ...camU, tComp: { value: (ctx.debug === 'scene' || ctx.debug === 'nan') ? this.rtScene.texture : this.rtComp.texture }, tBloom: { value: null }, tTitle: { value: null }, prevViewProj: { value: new THREE.Matrix4() },
       exposure: { value: 1 }, frame: { value: 0 }, blurScale: { value: 0.65 }, fade: { value: 1 }, titleA: { value: 0 }, sunScreen: { value: new THREE.Vector2() }, sunVis: { value: 0 },
-      res: { value: new THREE.Vector2(W, H) }, bloomStr: { value: 0.07 }, aberr: { value: 0.0 } });
+      res: { value: new THREE.Vector2(W, H) }, bloomStr: { value: 0.07 }, aberr: { value: 0.0 },
+      srcTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, sharp: { value: 0 }, grainAmt: { value: 0.022 }, sCurve: { value: 0 } });
   }
 
   // resize every render target (interactive viewer: dynamic resolution / window resize)
@@ -204,6 +229,7 @@ export class Post {
     for (const L of this.bloom) { w = Math.ceil(w / 2); h = Math.ceil(h / 2); L.a.setSize(w, h); L.b.setSize(w, h); L.w = w; L.h = h; }
     this.compMat.uniforms.volSize.value.set(this.vW, this.vH);
     this.finalMat.uniforms.res.value.set(W, H);
+    this.finalMat.uniforms.srcTexel.value.set(1 / W, 1 / H);
   }
 
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qScene, this.qCam); }
