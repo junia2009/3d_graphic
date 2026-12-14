@@ -53,6 +53,9 @@ export class WalkAudio {
     const hrtf = !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     this.panModel = hrtf ? 'HRTF' : 'equalpower';
 
+    // two ambience buses: the island (wind, falls, lake, fire) and the Underworld (drone, rivers, the hound)
+    this.over = ac.createGain(); this.over.connect(this.sfx);
+    this.under = ac.createGain(); this.under.gain.value = 0; this.under.connect(this.sfx);
     const white = noiseBuffer(ac, 4, 'white', 3), brown = noiseBuffer(ac, 6, 'brown', 5), pink = noiseBuffer(ac, 5, 'pink', 7);
     this.white = white;
     const loopSrc = (buf, rate = 1) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(ac.currentTime + Math.random() * 0.1); return s; };
@@ -68,28 +71,28 @@ export class WalkAudio {
     const wsrc = loopSrc(brown);
     this.windBP = ac.createBiquadFilter(); this.windBP.type = 'bandpass'; this.windBP.frequency.value = 420; this.windBP.Q.value = 0.6;
     this.windGain = ac.createGain(); this.windGain.gain.value = 0.0;
-    wsrc.connect(this.windBP).connect(this.windGain).connect(this.sfx);
+    wsrc.connect(this.windBP).connect(this.windGain).connect(this.over);
     const whs = loopSrc(pink, 0.93);
     this.whistleBP = ac.createBiquadFilter(); this.whistleBP.type = 'bandpass'; this.whistleBP.frequency.value = 1500; this.whistleBP.Q.value = 9;
     this.whistleGain = ac.createGain(); this.whistleGain.gain.value = 0.0;
-    whs.connect(this.whistleBP).connect(this.whistleGain).connect(this.sfx);
+    whs.connect(this.whistleBP).connect(this.whistleGain).connect(this.over);
 
     // waterfall: roar at the plunge pool, a brighter hiss at the lip
     const wf = (x, y, z, lpF, hpF, g, rate) => {
       const s = loopSrc(white, rate); const l = ac.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = lpF;
       const h = ac.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = hpF; const gn = ac.createGain(); gn.gain.value = g;
-      s.connect(l).connect(h).connect(gn).connect(panner(x, y, z, 28, 1.1)).connect(this.sfx);
+      s.connect(l).connect(h).connect(gn).connect(panner(x, y, z, 28, 1.1)).connect(this.over);
     };
     wf(OUTLET_X + 14, LAKE.y - 125, LAKE.z - 17, 1400, 60, 1.3, 1.0); // the springs' plunge
     wf(OUTLET_X + 2, LAKE.y - 4, LAKE.z, 5200, 900, 0.2, 0.97); // the thin lake ribbon at its brink
     wf(OUTLET_X + 6, LAKE.y - 38, LAKE.z - 17, 3000, 300, 0.6, 0.98); // the jet bursting from the cave
     const pool = loopSrc(brown, 0.8); const pg = ac.createGain(); pg.gain.value = 1.2;
-    pool.connect(pg).connect(panner(OUTLET_X + 18, LAKE.y - 125, LAKE.z - 17, 40, 1)).connect(this.sfx);
+    pool.connect(pg).connect(panner(OUTLET_X + 18, LAKE.y - 125, LAKE.z - 17, 40, 1)).connect(this.over);
 
     // lake: soft lapping that follows the nearest shore point
     const lk = loopSrc(pink, 0.6); this.lakeBP = ac.createBiquadFilter(); this.lakeBP.type = 'bandpass'; this.lakeBP.frequency.value = 520; this.lakeBP.Q.value = 1.4;
     this.lakeAM = ac.createGain(); this.lakeAM.gain.value = 0.0; this.lakePan = panner(LAKE.x, LAKE.y, LAKE.z, 6, 1.4);
-    lk.connect(this.lakeBP).connect(this.lakeAM).connect(this.lakePan).connect(this.sfx);
+    lk.connect(this.lakeBP).connect(this.lakeAM).connect(this.lakePan).connect(this.over);
 
     // fire at the brazier: crackle + low roar
     const fp = this.firePos;
@@ -99,7 +102,24 @@ export class WalkAudio {
       cr.connect(ch).connect(cg).connect(fpan);
       const ro = loopSrc(brown, 1.3); const rl = ac.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 320; const rg = ac.createGain(); rg.gain.value = 1.4;
       ro.connect(rl).connect(rg).connect(fpan);
-      fpan.connect(this.sfx);
+      fpan.connect(this.over);
+    }
+
+    // the Underworld: a low drone breathing in the cavern, the Styx sliding past, the roar of the fire river
+    {
+      const dg = ac.createGain(); dg.gain.value = 0.05; const dl = ac.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 260;
+      for (const [f, d] of [[55, -4], [82.4, 5], [110.3, -9]]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(dl); o.start(); }
+      const lfo = ac.createOscillator(); lfo.frequency.value = 0.07; const lg = ac.createGain(); lg.gain.value = 0.025; lfo.connect(lg).connect(dg.gain); lfo.start();
+      dl.connect(dg).connect(this.under);
+      const rb = loopSrc(brown, 0.5); const rl = ac.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 90; const rg = ac.createGain(); rg.gain.value = 0.7;
+      rb.connect(rl).connect(rg).connect(this.under);
+      const sx = loopSrc(pink, 0.55); const sb = ac.createBiquadFilter(); sb.type = 'bandpass'; sb.frequency.value = 380; sb.Q.value = 0.9; const sg = ac.createGain(); sg.gain.value = 0.55;
+      this.styxPan = panner(0, -1, -70, 10, 1.2); sx.connect(sb).connect(sg).connect(this.styxPan).connect(this.under);
+      const fr = loopSrc(brown, 1.1); const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 300; const fg = ac.createGain(); fg.gain.value = 1.6;
+      this.firePan = panner(150, 0, 0, 14, 1.1); fr.connect(fl).connect(fg).connect(this.firePan);
+      const fc = loopSrc(crackleBuffer(ac), 0.8); const fcg = ac.createGain(); fcg.gain.value = 0.5; fc.connect(fcg).connect(this.firePan);
+      this.firePan.connect(this.under);
+      this.nextGrowl = 0;
     }
 
     // decoded one-shots + score
@@ -116,8 +136,29 @@ export class WalkAudio {
     this.ready = true;
   }
 
+  // 'over' | 'under': crossfade the ambience; the Olympian music withdraws below
+  setRealm(r) {
+    this.realm = r; if (!this.ac) return;
+    const now = this.ac.currentTime, u = r === 'under';
+    this.over.gain.setTargetAtTime(u ? 0 : 1, now, 0.6); this.under.gain.setTargetAtTime(u ? 1 : 0, now, 0.8);
+    this.musicGain.gain.setTargetAtTime((this.musicLevel ?? 0.5) * (u ? 0.3 : 1), now, 1.0);
+  }
+  // a hound's growl from deep in three throats
+  growl(pos) {
+    const ac = this.ac, now = ac.currentTime, out = this.panner(pos.x, pos.y, pos.z, 8, 1.2); out.connect(this.under);
+    for (let k = 0; k < 3; k++) {
+      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(58 + k * 9 + Math.random() * 6, now); o.frequency.linearRampToValueAtTime(46 + k * 7, now + 1.6);
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420 + k * 120;
+      const am = ac.createGain(); am.gain.value = 0;
+      const n = ac.createBufferSource(); n.buffer = this.white; n.playbackRate.value = 0.05 + k * 0.01; n.loop = true;
+      const ng = ac.createGain(); ng.gain.value = 0.8; n.connect(ng).connect(am.gain);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, now + k * 0.12); g.gain.linearRampToValueAtTime(0.32, now + k * 0.12 + 0.25); g.gain.linearRampToValueAtTime(0.0001, now + 1.8 + k * 0.1);
+      o.connect(lp).connect(am).connect(g).connect(out); o.start(now); o.stop(now + 2.1); n.start(now); n.stop(now + 2.1);
+    }
+  }
+
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ac.currentTime, 0.1); }
-  setMusic(v) { this.musicLevel = v; if (this.musicGain) this.musicGain.gain.setTargetAtTime(v, this.ac.currentTime, 0.3); }
+  setMusic(v) { this.musicLevel = v; if (this.musicGain) this.musicGain.gain.setTargetAtTime(v * (this.realm === 'under' ? 0.3 : 1), this.ac.currentTime, 0.3); }
 
   // per-frame: listener pose and ambience levels
   update(dt, t, cam, st) {
@@ -147,6 +188,13 @@ export class WalkAudio {
     const lap = 0.55 + 0.45 * Math.sin(t * 1.7) * Math.sin(t * 0.63 + 2.0);
     this.lakeAM.gain.setTargetAtTime(0.35 * lap, now, 0.15);
 
+    // the Underworld's rivers follow the listener along their banks; the hound growls at the living
+    if (st.under) {
+      const setP = (pn, v) => { if (pn.positionX) { pn.positionX.setTargetAtTime(v.x, now, 0.1); pn.positionY.setTargetAtTime(v.y, now, 0.1); pn.positionZ.setTargetAtTime(v.z, now, 0.1); } else pn.setPosition(v.x, v.y, v.z); };
+      setP(this.styxPan, st.under.styx); setP(this.firePan, st.under.fire);
+      if (st.under.growl && t > this.nextGrowl) { this.nextGrowl = t + 2.6 + Math.random() * 2.5; this.growl(st.under.cerb); }
+      return;
+    }
     // an eagle calls now and then, from wherever it is circling
     if (t > this.nextCry && this.eagleBuf && st.eagles?.length) {
       this.nextCry = t + 14 + Math.random() * 22;

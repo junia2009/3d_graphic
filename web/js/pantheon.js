@@ -2,7 +2,7 @@
 // ledges, terraces and the lake shore of the massif, each one in its own idiom:
 //   Hera        – a small Ionic temple (prostyle, four columns) on the western terrace, facing the summit
 //   Athena      – a bronze Promachos with spear and shield, and her owl on a votive Ionic column
-//   Poseidon    – an altar on the lake shore with his bronze trident planted in the rock
+//   Poseidon    – a Doric temple on the lake shore, a pier out to his bronze colossus on an islet, dolphins
 //   Aphrodite   – a naiskos by the lake with a marble scallop-shell basin
 //   Hephaestus  – a smithy under the northern crags: hearth with live coals, smoke, anvil, ingots
 //   Artemis     – an open shrine on the southern slope: stele with a silver-gilt crescent, the huntress with her bow
@@ -15,8 +15,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, snoise } from './noise.js';
 import { createMarbleMaterial, tag, clean } from './temple.js';
-import { flutedShaft, bronzeMaterial } from './ruins.js';
-import { SHRINES, HERMS } from './world.js';
+import { flutedShaft, capital, bronzeMaterial } from './ruins.js';
+import { poseidonGeometry, dolphinGeometry, hippocampGeometry } from './figures.js';
+import { SHRINES, HERMS, LAKE } from './world.js';
 
 const PI = Math.PI;
 const C = (g) => clean(tag(g, 0));
@@ -52,6 +53,20 @@ function pediment(w, h, d) {
   const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); g.rotateY(PI / 2);
   return C(g);
 }
+// a trident standing on y = 0: shaft of length len (radius th), three barbed tines on a curved crossbar (span w)
+function trident(len, th, w = len * 0.13) {
+  const out = [];
+  const sh = new THREE.CylinderGeometry(th, th * 1.15, len, 10); sh.translate(0, len / 2, 0); out.push(sh);
+  const fe = new THREE.SphereGeometry(th * 2.2, 10, 8); fe.translate(0, len - th, 0); out.push(fe);
+  const bar = new THREE.TorusGeometry(w, th * 1.2, 6, 16, PI); bar.rotateZ(PI); bar.translate(0, len + w * 0.9, 0); out.push(bar);
+  for (const sx of [-1, 0, 1]) {
+    const tl = sx ? w * 1.3 : w * 2.1, y0 = sx ? len + w * 0.9 : len;
+    const pr = new THREE.CylinderGeometry(th * 0.8, th, tl, 8); pr.translate(sx * w, y0 + tl / 2, 0); out.push(pr);
+    const tp = new THREE.ConeGeometry(th * 2.2, w * 0.7, 4); tp.translate(sx * w, y0 + tl + w * 0.35, 0); out.push(tp);
+    const bb = new THREE.ConeGeometry(th * 1.1, w * 0.45, 4); bb.rotateZ(sx ? -sx * 0.6 : 0.6); bb.translate(sx * w + (sx || 1) * th * 2.2, y0 + tl - w * 0.15, 0); out.push(bb);
+  }
+  return out;
+}
 // archaic standing figure, height h, front = +z. extras add attributes (spear, shield, polos, bow, torch ...)
 function figure(h, seed) {
   const prof = [[0, 0], [0.11, 0], [0.122, 0.02], [0.125, 0.06], [0.112, 0.2], [0.1, 0.36], [0.105, 0.48], [0.088, 0.6], [0.098, 0.7], [0.108, 0.76], [0.116, 0.8], [0.09, 0.825], [0.036, 0.84], [0.034, 0.87], [0, 0.875]];
@@ -79,7 +94,9 @@ export async function setup(ctx) {
   const { td, scene, fxScene } = ctx;
   const H = (x, z) => td.height(x, z);
   const rnd = mulberry32(1312);
-  const marble = [], bronze = [];
+  const marble = [], bronze = [], sculpt = [], gold = [];
+  // sculpted figures (signed-distance fields, meshed once)
+  const POSEIDON = poseidonGeometry(0.013), HIPPO = hippocampGeometry(0.03);
   const floors = [], walls = [], cyls = [], rocks = [];
   const places = [];
   const weather = (g, v = rnd()) => { g.attributes.paint.array.fill(7 + Math.min(0.99, v)); return g; };
@@ -94,6 +111,9 @@ export async function setup(ctx) {
       W,
       m: (g, lx, y, lz, ry = 0, v) => { marble.push(weather(place(g, lx, y, lz, ry), v)); },
       b: (g, lx, y, lz, ry = 0) => { bronze.push(place(g, lx, y, lz, ry)); },
+      mp: (g, lx, y, lz, ry = 0, paint = 0) => { g.attributes.paint.array.fill(paint); marble.push(place(g, lx, y, lz, ry)); },
+      sc: (g, lx, y, lz, ry = 0) => { sculpt.push(place(g, lx, y, lz, ry)); },
+      au: (g, lx, y, lz, ry = 0) => { gold.push(place(g, lx, y, lz, ry)); },
       floor: (lx0, lx1, lz0, lz1, top) => floors.push({ box: wb(lx0, lx1, lz0, lz1), top }),
       wall: (lx0, lx1, lz0, lz1, lo, hi) => walls.push([...wb(lx0, lx1, lz0, lz1), lo, hi]),
       cyl: (lx, lz, r, lo, hi) => { const [x, z] = W(lx, lz); cyls.push([x, z, r, lo, hi]); },
@@ -238,32 +258,149 @@ export async function setup(ctx) {
     places.push({ name: 'アテナの像', x, z, r: 11 });
   }
 
-  // ======================= POSEIDON: lake-shore altar + trident =======================
+  // ======================= POSEIDON: the sanctuary of the Earthshaker on the lake shore =======================
+  // A Doric peripteral temple (6 × 13 columns, after Sounion) on a podium at the water's edge, its front to the lake;
+  // a grand stair flanked by bronze hippocamps runs down to a marble pier, which leads out to a rock islet where the
+  // god's colossus strides over the water, trident raised, with bronze dolphins leaping around him.
   {
-    const { x, z } = SHRINES.poseidon, S = site(x, z, 0);
-    const y0 = steps(S, 5.4, 4.2, 2, 0.24, 0.5);
-    altar(S, 0, y0, 0, 2.6, 1.25, 1.3);
-    // the trident, planted in the rock beside the altar and leaning towards the lake
-    const len = 7.2, th = 0.035;
-    const tri = [];
-    const shaft = new THREE.CylinderGeometry(th, th * 1.2, len, 10); shaft.translate(0, len / 2, 0); tri.push(shaft);
-    const bar = new THREE.CylinderGeometry(0.045, 0.045, 1.1, 8); bar.rotateZ(PI / 2); bar.translate(0, len + 0.05, 0); tri.push(bar);
-    for (const sx of [-0.52, 0, 0.52]) {
-      const pr = new THREE.CylinderGeometry(0.035, 0.045, sx ? 0.95 : 1.2, 8); pr.translate(sx, len + (sx ? 0.5 : 0.62), 0); tri.push(pr);
-      const tp = new THREE.ConeGeometry(0.07, 0.3, 8); tp.translate(sx, len + (sx ? 1.1 : 1.35), 0); tri.push(tp);
-      const barb = new THREE.ConeGeometry(0.04, 0.18, 6); barb.rotateZ(sx ? -Math.sign(sx) * 2.6 : 2.6); barb.translate(sx + (sx ? Math.sign(sx) * 0.06 : 0.06), len + (sx ? 0.92 : 1.15), 0); tri.push(barb);
+    const TX = 342, TZ = 90, S = site(TX, TZ, PI / 2); S.rot = PI / 2;   // local +x = north, towards the lake
+    const L = 28.3, Wd = 12.8, n = 3, sh = 0.32;
+    const y0 = steps(S, L, Wd, n, sh, 0.5, 0.9);
+    // the peristyle
+    const R0 = 0.47, R1 = 0.37, Hc = 6.1, capS = 1.1, Hs = Hc - 0.5 * capS;
+    const cols = [];
+    for (let i = 0; i < 13; i++) for (const lz of [-5.75, 5.75]) cols.push([-13.5 + 2.25 * i, lz]);
+    for (const lz of [-3.45, -1.15, 1.15, 3.45]) for (const lx of [-13.5, 13.5]) cols.push([lx, lz]);
+    for (const [lx, lz] of cols) {
+      S.m(flutedShaft(R0, R1, Hs, lx * 1.3 + lz, false), lx, y0, lz, 0, 0.93);
+      for (const g of capital(R1, capS)) S.m(g, lx, y0 + Hs, lz, 0, 0.93);
+      S.cyl(lx, lz, R0 + 0.08, y0, y0 + Hc);
     }
-    for (const sx of [-1, 1]) { const cu = new THREE.TorusGeometry(0.26, 0.035, 6, 14, PI); cu.translate(sx * 0.26, len + 0.05, 0); cu.rotateY(0); tri.push(cu); }
-    const lean = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(-1, 0, 0.9).normalize(), 0.12);
-    const [tx, tz] = S.W(2.3, -1.4), ty = H(tx, tz) - 0.6;
-    for (const g of tri) { g.applyMatrix4(lean); g.rotateY(0.5); g.translate(tx, ty, tz); bronze.push(g); }
-    cyls.push([tx, tz, 0.15, ty, ty + len]);
-    // rough boulders heaped around its foot
-    for (let k = 0; k < 6; k++) {
-      const a = k / 6 * PI * 2 + rnd(), r = 0.6 + rnd() * 0.4, bx = tx + Math.cos(a) * r, bz = tz + Math.sin(a) * r, s = 0.35 + rnd() * 0.3;
-      const rk = new THREE.DodecahedronGeometry(s, 1); rk.scale(1.2, 0.7, 1); rk.translate(bx, H(bx, bz) - 0.05, bz); marble.push(weather(C(rk), 0.2 + rnd() * 0.2));
+    // cella: pronaos with two columns in antis, the naos with its door, a shallow opisthodomos
+    const yT = y0 + Hc, cz = 3.4, t = 0.6, xb = -8.0, xf = 6.0, xa0 = -9.6, xa1 = 9.0;
+    for (const sz of [-1, 1]) { ashlar(S, xa0, xa1, sz * cz, t, y0, yT); S.wall(xa0, xa1, sz * cz - t / 2, sz * cz + t / 2, y0, yT); }
+    const SB = site(...S.W(xb, 0), S.rot + PI / 2), SF = site(...S.W(xf, 0), S.rot + PI / 2);
+    ashlar(SB, -cz + 0.3, cz - 0.3, 0, t, y0, yT); S.wall(xb - t / 2, xb + t / 2, -cz, cz, y0, yT);
+    ashlar(SF, -cz + 0.3, cz - 0.3, 0, t, y0, yT, 0, 2.6, 4.6);
+    S.wall(xf - t / 2, xf + t / 2, -cz, -1.3, y0, yT); S.wall(xf - t / 2, xf + t / 2, 1.3, cz, y0, yT);
+    S.m(box(t + 0.12, 0.6, 3.4), xf, y0 + 4.6, 0, 0, 0.9);                         // lintel
+    for (const sz of [-1, 1]) for (const ax of [xa0, xa1]) S.m(box(0.8, Hc, 0.9), ax, y0, sz * cz, 0, 0.9);   // antae
+    for (const lz of [-1.15, 1.15]) {
+      S.m(flutedShaft(R0 * 0.9, R1 * 0.9, Hs, lz * 7, false), 8.6, y0, lz, 0, 0.93);
+      for (const g of capital(R1 * 0.9, capS)) S.m(g, 8.6, y0 + Hs, lz, 0, 0.93);
+      S.cyl(8.6, lz, R0, y0, y0 + Hc);
     }
-    places.push({ name: 'ポセイドンの祭壇', x, z, r: 10 });
+    // ceiling: deep blue coffers with gilt stars over the pteron and the naos
+    S.mp(box(L - 0.5, 0.05, Wd - 0.5), 0, yT - 0.05, 0, 0, 4);
+    // entablature: architrave, taenia, frieze of blue triglyphs on red metopes, geison with blue mutules
+    S.m(box(L - 0.5, 0.85, Wd - 0.5), 0, yT, 0, 0, 0.92);
+    S.m(box(L - 0.4, 0.1, Wd - 0.4), 0, yT + 0.85, 0, 0, 0.92);
+    S.mp(box(L - 0.62, 0.8, Wd - 0.62), 0, yT + 0.95, 0, 0, 2);
+    for (let i = 0; i <= 24; i++) for (const sz of [-1, 1]) {
+      S.mp(box(0.52, 0.8, 0.16), -13.5 + 1.125 * i, yT + 0.95, sz * (Wd / 2 - 0.31), 0, 1);
+      S.mp(box(0.52, 0.06, 0.34), -13.5 + 1.125 * i, yT + 1.69, sz * (Wd / 2 + 0.02), 0, 1);
+    }
+    for (let i = 0; i <= 10; i++) for (const sx of [-1, 1]) {
+      S.mp(box(0.16, 0.8, 0.52), sx * (L / 2 - 0.31), yT + 0.95, -5.75 + 1.15 * i, 0, 1);
+      S.mp(box(0.34, 0.06, 0.52), sx * (L / 2 + 0.02), yT + 1.69, -5.75 + 1.15 * i, 0, 1);
+    }
+    S.m(box(L + 0.3, 0.34, Wd + 0.3), 0, yT + 1.75, 0, 0, 0.92);
+    // pediments with the god's emblems in gilt bronze, raking cornices, a tiled roof, acroteria
+    const ph = 2.0, yR = yT + 2.09;
+    for (const sx of [-1, 1]) {
+      S.m(pediment(Wd - 0.2, ph, 0.55), sx * (L / 2 - 0.25), yR, 0, 0, 0.92);
+      for (const sz of [-1, 1]) { const rc = new THREE.BoxGeometry(0.7, 0.26, Math.hypot(Wd / 2 + 0.15, ph) + 0.25); rc.rotateX(sz * Math.atan2(ph, Wd / 2)); S.m(C(rc), sx * (L / 2 - 0.15), yR + ph / 2 + 0.1, sz * Wd / 4, 0, 0.92); }
+      // tympanum: a great trident between two dolphins diving towards it
+      const fx = sx * (L / 2 + 0.06);
+      for (const g of trident(1.05, 0.035, 0.2)) S.au(g, fx, yR + 0.1, 0, PI / 2);
+      for (const sz of [-1, 1]) {
+        const d = dolphinGeometry({ len: 1.9, bend: 1.2 }, 0.05);
+        d.rotateY(sz > 0 ? PI : 0); d.rotateX(sz * 0.25); S.au(d, fx, yR + 0.55, sz * 2.5, 0);
+      }
+      // acroteria: a gilt trident on the apex, palmettes at the corners
+      for (const g of trident(2.2, 0.05)) S.au(g, sx * (L / 2 - 0.15), yR + ph + 0.15, 0, PI / 2);
+      for (const sz of [-1, 1]) { const ac = new THREE.ConeGeometry(0.3, 0.85, 10); ac.translate(0, 0.42, 0); S.au(ac, sx * (L / 2 - 0.15), yR + 0.12, sz * (Wd / 2 + 0.05)); }
+    }
+    const slopeA = Math.atan2(ph, Wd / 2), rl = Math.hypot(Wd / 2 + 0.35, ph);
+    for (const sz of [-1, 1]) {
+      const r = new THREE.BoxGeometry(L - 0.2, 0.24, rl); r.rotateX(sz * slopeA); S.m(C(r), 0, yR + ph / 2 + 0.07, sz * Wd / 4, 0, 0.6);
+      for (let k = 0; k < 40; k++) { const cv = new THREE.CylinderGeometry(0.08, 0.08, rl, 6); cv.rotateX(PI / 2 + sz * slopeA); S.m(C(cv), -L / 2 + 0.5 + (L - 1) * k / 39, yR + ph / 2 + 0.22, sz * Wd / 4, 0, 0.6); }
+    }
+    // the cult statue in the naos: the god in bronze, the trident gilt
+    {
+      const py = pedestal(S, xb + 2.2, y0, 0, 2.0, 1.1, 1.6);
+      const k = 2.0, g = POSEIDON.g.clone().scale(k, k, k);
+      S.sc(g, xb + 2.2, py, 0, PI / 2);
+      for (const tg of trident(POSEIDON.trident.y1 * k, 0.02 * k, 0.36 * k)) S.au(tg.translate(POSEIDON.trident.x * k, 0, POSEIDON.trident.z * k), xb + 2.2, py, 0, PI / 2);
+      S.cyl(xb + 2.2, 0, 1.0, py, py + 4.2);
+    }
+    // the grand stair down to the water: the crepidoma's steps continue down to the pier, between stepped parapets
+    const yD = LAKE.y + 0.55, top0 = y0 - 2 * sh, x0 = L / 2 + 1.0, SW = 7.2;
+    const nSt = Math.max(4, Math.round((top0 - yD) / 0.25)), rise = (top0 - yD) / nSt, tread = 0.42;
+    for (let k = 0; k < nSt; k++) {
+      const a = x0 + tread * k, top = top0 - rise * (k + 1);
+      const [lo] = S.ground(a, a + tread, -SW / 2 - 0.6, SW / 2 + 0.6);
+      S.m(box(tread + 0.02, top - (lo - 1.5), SW, 0, lo - 1.5, 0), a + tread / 2, 0, 0, 0, 0.82);
+      S.floor(a, a + tread, -SW / 2, SW / 2, top);
+      for (const sz of [-1, 1]) {
+        S.m(box(tread + 0.02, top + 1.0 - (lo - 1.5), 0.6, 0, lo - 1.5, 0), a + tread / 2, 0, sz * (SW / 2 + 0.3), 0, 0.85);
+        S.wall(a, a + tread, sz * (SW / 2 + 0.3) - 0.3, sz * (SW / 2 + 0.3) + 0.3, lo - 1.5, top + 1.0);
+      }
+    }
+    const xD = x0 + tread * nSt;                     // the foot of the stair, on the pier
+    // the two hippocamps at the foot of the parapets, rearing towards the colossus
+    for (const sz of [-1, 1]) {
+      const [lo] = S.ground(xD - 1.2, xD + 0.4, sz * (SW / 2 + 0.3) - 0.8, sz * (SW / 2 + 0.3) + 0.8);
+      S.m(box(1.6, yD + 1.4 - (lo - 1), 1.6, 0, lo - 1, 0), xD - 0.4, 0, sz * (SW / 2 + 0.3), 0, 0.85);
+      S.m(box(1.8, 0.2, 1.8), xD - 0.4, yD + 1.4, sz * (SW / 2 + 0.3), 0, 0.88);
+      const g = HIPPO.clone().scale(1.35, 1.35, 1.35);
+      S.sc(g, xD - 0.4, yD + 1.6, sz * (SW / 2 + 0.3), PI / 2 - sz * 0.25);
+      S.wall(xD - 1.2, xD + 0.4, sz * (SW / 2 + 0.3) - 0.8, sz * (SW / 2 + 0.3) + 0.8, lo - 1, yD + 4.6);
+    }
+    // the pier: a marble deck on piers, low kerbs, out to the islet
+    const ix = 42, ir = 6.2, xE = ix - ir + 0.8;
+    S.m(box(xE - xD + 0.3, 0.5, 5.0), (xD + xE) / 2, yD - 0.5, 0, 0, 0.8);
+    for (const sz of [-1, 1]) S.m(box(xE - xD, 0.22, 0.3), (xD + xE) / 2, yD, sz * 2.35, 0, 0.75);
+    for (let a = xD + 1.5; a < xE - 0.5; a += 3.2) { const [lo] = S.ground(a - 0.5, a + 0.5, -2.4, 2.4); S.m(box(1.0, yD - 0.5 - (lo - 0.5), 4.6, 0, lo - 0.5, 0), a, 0, 0, 0, 0.55); }
+    S.floor(xD - 0.1, xE, -2.5, 2.5, yD);
+    // the islet: a heap of sea-worn rock under a round marble platform
+    const [IX, IZ] = S.W(ix, 0);
+    {
+      const rk = new THREE.IcosahedronGeometry(1, 5), rp = rk.attributes.position;
+      for (let i = 0; i < rp.count; i++) {
+        const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i);
+        const d = 1 + 0.22 * snoise(x * 1.7 + 3, z * 1.7 + y) + 0.1 * snoise(x * 4.3, z * 4.3 + y * 2);
+        rp.setXYZ(i, x * d * 8.2, Math.min(0.45, y * d) * 4.2, z * d * 7.6);
+      }
+      rk.computeVertexNormals(); rk.translate(IX, LAKE.y - 1.3, IZ);
+      marble.push(weather(C(rk), 0.05));
+    }
+    const yP = yD + 0.3;
+    for (const [r, tp] of [[ir, yD], [ir - 0.7, yP]]) { const c = new THREE.CylinderGeometry(r, r + 0.05, tp - (LAKE.y - 3), 64); c.translate(0, (tp + LAKE.y - 3) / 2, 0); S.m(C(c), ix, 0, 0, 0, 0.82); floors.push({ x: IX, z: IZ, r, top: tp }); }
+    // the great altar before the god
+    altar(S, ix - 3.4, yP, 0, 1.3, 1.25, 3.0);
+    // the colossus: a stepped pedestal, the god ten metres tall, his gilt trident towering over the lake
+    let yS = yP;
+    for (const [w, h] of [[4.6, 0.35], [4.0, 0.35]]) { S.m(box(w, h, w), ix + 0.6, yS, 0, 0, 0.85); S.floor(ix + 0.6 - w / 2, ix + 0.6 + w / 2, -w / 2, w / 2, yS + h); yS += h; }
+    yS = pedestal(S, ix + 0.6, yS, 0, 3.2, 3.0, 3.2);
+    S.mp(box(3.26, 0.5, 3.26), ix + 0.6, yS - 1.4, 0, 0, 2);                  // a red-ground band for the dedication
+    {
+      const k = 5.0, g = POSEIDON.g.clone().scale(k, k, k);
+      S.sc(g, ix + 0.6, yS, 0, -PI / 2);
+      for (const tg of trident(POSEIDON.trident.y1 * k, 0.02 * k, 0.36 * k)) S.au(tg.translate(POSEIDON.trident.x * k, 0, POSEIDON.trident.z * k), ix + 0.6, yS, 0, -PI / 2);
+      S.cyl(ix + 0.6, 0, 1.6, yS, yS + 10);
+      ctx.colossus = { x: IX, z: IZ, y: yS };
+    }
+    // bronze dolphins leaping round the islet, arcing out of the water
+    for (let k = 0; k < 4; k++) {
+      const a = 0.6 + k * PI / 2 + 0.3 * rnd(), rr = 11 + 2 * rnd();
+      const d = dolphinGeometry({ len: 2.6, bend: 2.0 + 0.4 * rnd() }, 0.05);
+      d.rotateY(k % 2 ? 0 : PI); d.rotateY(-a);
+      d.translate(IX + Math.cos(a) * rr, LAKE.y - 0.25, IZ + Math.sin(a) * rr);
+      sculpt.push(d);
+    }
+    places.push({ name: 'ポセイドンの巨像', x: IX, z: IZ, r: 11 });
+    places.push({ name: 'ポセイドンの神殿', x: TX, z: TZ, r: 21 });
   }
 
   // a small naiskos (two columns in antis, pediment, tiled roof) with a statue inside; front = local +x
@@ -444,6 +581,10 @@ export async function setup(ctx) {
   marbleMesh.castShadow = marbleMesh.receiveShadow = true; scene.add(marbleMesh);
   const bz = mergeGeometries(bronze.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; }));
   const bronzeMesh = new THREE.Mesh(bz, bronzeMaterial(td, ctx)); bronzeMesh.castShadow = bronzeMesh.receiveShadow = true; scene.add(bronzeMesh);
+  const strip = (g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g; };
+  const scMesh = new THREE.Mesh(mergeGeometries(sculpt.map(strip)), bronzeMaterial(td, ctx, { color: [0.42, 0.28, 0.16], patina: 1.7, roughness: 0.38 })); scMesh.castShadow = scMesh.receiveShadow = true; scene.add(scMesh);
+  const auMesh = new THREE.Mesh(mergeGeometries(gold.map((g) => { strip(g); return g.index ? g.toNonIndexed() : g; })), bronzeMaterial(td, ctx, { color: [1.0, 0.74, 0.34], roughness: 0.3, patina: 0.12 }));
+  auMesh.castShadow = auMesh.receiveShadow = true; scene.add(auMesh);
 
   // the forge: a bed of live coals breathing in the draught, smoke and sparks rising from it
   const coalMat = new THREE.ShaderMaterial({

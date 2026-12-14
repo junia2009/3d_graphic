@@ -19,12 +19,13 @@ export const STOA = { x0: -38, x1: 26, z: -54, d: 7 };
 // sanctuaries of the other Olympians scattered over the massif (walk mode, see pantheon.js): ledges, terraces
 // and the lake shore that are level enough to build on
 export const SHRINES = {
-  hera: { x: -123, z: 52, r: 15 }, athena: { x: 42, z: -124, r: 8 }, poseidon: { x: 350, z: 96, r: 7 },
+  hera: { x: -123, z: 52, r: 15 }, athena: { x: 42, z: -124, r: 8 }, poseidon: { x: 342, z: 80, r: 28, herm: [318, 99] },
   aphrodite: { x: 340, z: -92, r: 7 }, hephaestus: { x: -86, z: -326, r: 9 }, artemis: { x: 96, z: 156, r: 6 },
   demeter: { x: -314, z: 70, r: 6 }, dionysus: { x: -236, z: 174, r: 6 },
+  hades: { x: -188, z: 218, r: 8, herm: [-180, 207] },   // the cave to the Underworld (underworld.js)
 };
 // herms (Hermes' waymarkers): one on the approach to every sanctuary, on the side facing the summit
-export const HERMS = Object.values(SHRINES).map(({ x, z, r }) => { const d = Math.hypot(x, z); return [x - x / d * (r + 5) + z / d * 3, z - z / d * (r + 5) - x / d * 3]; });
+export const HERMS = Object.values(SHRINES).map(({ x, z, r, herm }) => { if (herm) return herm; const d = Math.hypot(x, z); return [x - x / d * (r + 5) + z / d * 3, z - z / d * (r + 5) - x / d * 3]; });
 export const VOTIVES = [22, 34, 46, 70].flatMap((x) => [[x, -7.4], [x, 7.4]]);
 
 function gauss(x, z, cx, cz, s) { const dx = x - cx, dz = z - cz; return Math.exp(-(dx * dx + dz * dz) / (2 * s * s)); }

@@ -63,8 +63,10 @@ export function fallenDrum(R, L, seed) {
   return g;
 }
 
-export function bronzeMaterial(td, ctx) {
-  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.52, 0.34, 0.17), metalness: 1.0, roughness: 0.42, envMap: ctx.envMap });
+// opts: color, roughness, patina (0 = none, 1 = full verdigris) — gilding is bronze with gold leaf and no patina
+export function bronzeMaterial(td, ctx, opts = {}) {
+  const c = opts.color || [0.52, 0.34, 0.17];
+  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(...c), metalness: 1.0, roughness: opts.roughness ?? 0.42, envMap: ctx.envMap, envMapIntensity: opts.env ?? 1 });
   const mu = mapUniforms(td);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mu);
@@ -74,12 +76,14 @@ export function bronzeMaterial(td, ctx) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         gTerrSh = terrainShadow(vWP);
         // verdigris: green-blue patina pooling in hollows and on upward faces, worn bright on edges
-        gPat = smoothstep(0.42, 0.75, fbm3(vWP*3.1, 4) + 0.25*normalize(vWN).y);
+        gPat = smoothstep(${(0.42 - 0.22 * Math.max(0, (opts.patina ?? 1) - 1)).toFixed(3)}, 0.75, fbm3(vWP*3.1, 4) + 0.25*normalize(vWN).y);
+        gPat *= ${Math.min(1, opts.patina ?? 1).toFixed(3)};
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20,0.42,0.36), gPat*0.85);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.85, gPat);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, 0.1, gPat);')
       .replace('directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow', 'directLight.color *= gTerrSh; directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow');
   };
+  m.customProgramCacheKey = () => 'bronze' + (opts.patina ?? 1);
   return m;
 }
 

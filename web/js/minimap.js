@@ -64,6 +64,10 @@ export function createMinimap(td, ctx) {
     { n: '列柱廊', x: (STOA.x0 + STOA.x1) / 2, z: STOA.z, k: 'ruin' },
     { n: '鏡の湖', x: LAKE.x, z: LAKE.z, k: 'label' },
   ];
+  if (ctx.cave) marks.splice(1, 0, { n: '冥界の入口', x: ctx.cave.x1 + 3, z: ctx.cave.z, k: 'cave' });
+  // realms: the island, and (once built) the Underworld with its own base image and marks
+  const realms = { over: { base, region: REGION, px: PX, marks, bg: '#c4cad2', wash: 'rgb(236,220,190)' } };
+  let cur = realms.over;
 
   // ---------- state ----------
   let zoom = 0, on = localStorage.getItem('olympus.map') !== 'off', size = 0, dpr = 1;
@@ -89,6 +93,8 @@ export function createMinimap(td, ctx) {
   const font = '"Hiragino Mincho ProN", "Yu Mincho", serif';
   return {
     toggle: () => setOn(!on),
+    addRealm: (name, r) => { realms[name] = { bg: '#141214', wash: 'rgb(210,200,190)', ...r }; },
+    setRealm: (name) => { cur = realms[name] || realms.over; },
     zoom: cycle,
     get on() { return on; },
     update(P, yaw) {
@@ -98,12 +104,13 @@ export function createMinimap(td, ctx) {
       const R = ZOOMS[zoom], S = cv.width, s = S / (2 * R);           // pixels per metre
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S);
       g.save(); g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.clip();
-      g.fillStyle = '#c4cad2'; g.fillRect(0, 0, S, S);
+      const { base, region: REGION, px: PX, marks } = cur;
+      g.fillStyle = cur.bg; g.fillRect(0, 0, S, S);
       // base image, north up: screen x = east (+x), screen y = south (+z)
       g.imageSmoothingEnabled = true;
       g.drawImage(base, (P.x - R - REGION.x0) / PX, (P.z - R - REGION.z0) / PX, 2 * R / PX, 2 * R / PX, 0, 0, S, S);
       // antique toning: a warm wash, darkening towards the rim like an old engraved map under glass
-      g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(236,220,190)'; g.fillRect(0, 0, S, S);
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = cur.wash; g.fillRect(0, 0, S, S);
       g.globalCompositeOperation = 'source-over';
       const vg = g.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2);
       vg.addColorStop(0, 'rgba(20,12,4,0)'); vg.addColorStop(0.8, 'rgba(20,12,4,0.18)'); vg.addColorStop(1, 'rgba(20,12,4,0.55)');
@@ -119,7 +126,7 @@ export function createMinimap(td, ctx) {
         if (out) { X *= lim / r; Y *= lim / r; }
         X += S / 2; Y += S / 2;
         if (m.k === 'label') { const tw = g.measureText(m.n).width; if (!out && fits(X - tw / 2, Y - fs / 2, tw, fs)) { g.fillStyle = 'rgba(225,238,245,0.85)'; g.fillText(m.n, X, Y - fs / 2); } continue; }
-        const col = m.k === 'main' ? '#f3d98f' : m.k === 'fire' ? '#ff9a4a' : m.k === 'water' ? '#9fd6f0' : m.k === 'ruin' ? '#d8cfbd' : '#ead9a8';
+        const col = m.k === 'main' ? '#f3d98f' : m.k === 'fire' ? '#ff9a4a' : m.k === 'water' ? '#9fd6f0' : m.k === 'ruin' ? '#d8cfbd' : m.k === 'cave' ? '#6a4c8c' : '#ead9a8';
         g.fillStyle = col; g.strokeStyle = 'rgba(0,0,0,0.65)'; g.lineWidth = 1.5 * dpr;
         g.beginPath();
         const q = (out ? 3 : m.k === 'main' ? 5.5 : 4) * dpr;

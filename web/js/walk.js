@@ -66,7 +66,7 @@ async function loadTerrain() {
 
 // ------------------------------------------------------------------ collision world
 class Collider {
-  constructor(td) { this.td = td; this.grid = new Map(); this.C = 8; }
+  constructor(td) { this.td = td; this.grid = new Map(); this.C = 8; this.holes = []; }
   _add(o, x0, x1, z0, z1) {
     for (let i = Math.floor(x0 / this.C); i <= Math.floor(x1 / this.C); i++) for (let j = Math.floor(z0 / this.C); j <= Math.floor(z1 / this.C); j++) {
       const k = i * 100003 + j; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(o);
@@ -82,9 +82,20 @@ class Collider {
     }
     return out;
   }
-  terrain(x, z) { return this.td.meshHeight(x, z); }
-  slope(x, z) { const e = 0.6, h = (a, b) => this.td.height(a, b); return Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e); }
+  // a hole is a stretch of ground cut into the hill (the cave stair): its own floor, no slope to slip on
+  hole(x, z) { for (const o of this.holes) if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1) return o; return null; }
+  terrain(x, z) { const o = this.holes.length && this.hole(x, z); return o ? o.h(x, z) : this.td.meshHeight(x, z); }
+  slope(x, z) { if (this.holes.length && this.hole(x, z)) return 0; const e = 0.6, h = (a, b) => this.td.height(a, b); return Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e); }
   inLake(x, z) { return Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz) < 1.15; }
+  // water (or fire) too deep to wade into, for feet that would stand at g
+  deep(x, z, g) { return this.inLake(x, z) && g < LAKE.y - 1.05; }
+  terrainSurface(x, z, h) {
+    if (this.holes.length && this.hole(x, z)) return 'stone';
+    if (this.inLake(x, z) && h < LAKE.y - 0.02) return 'water';
+    if (Math.hypot(x - TEMPLE.x, z - TEMPLE.z) < 44 || (x > 18 && x < 102 && Math.abs(z) < 7.5)) return 'stone';
+    if (this.slope(x, z) > 0.55) return 'gravel';
+    return 'grass';
+  }
   // standable surface under (x,z) for feet at y
   ground(x, z, y) {
     let h = this.terrain(x, z), surface = 'terrain';
@@ -92,12 +103,7 @@ class Collider {
       if (o.t === 0) { if (x >= o.x0 && x <= o.x1 && z >= o.z0 && z <= o.z1 && o.y1 <= y + STEP && o.y1 > h) { h = o.y1; surface = o.surface; } }
       else if (o.floor && Math.hypot(x - o.x, z - o.z) < o.fr && o.y1 <= y + STEP && o.y1 > h) { h = o.y1; surface = o.surface; }
     }
-    if (surface === 'terrain') {
-      if (this.inLake(x, z) && h < LAKE.y - 0.02) surface = 'water';
-      else if (Math.hypot(x - TEMPLE.x, z - TEMPLE.z) < 44 || (x > 18 && x < 102 && Math.abs(z) < 7.5)) surface = 'stone';
-      else if (this.slope(x, z) > 0.55) surface = 'gravel';
-      else surface = 'grass';
-    }
+    if (surface === 'terrain') surface = this.terrainSurface(x, z, h);
     return { h, surface };
   }
   // push a vertical capsule (feet y, height hgt) out of walls; returns true if anything was hit
@@ -119,6 +125,26 @@ class Collider {
       }
     }
     return hit;
+  }
+}
+
+// the Underworld: its own ground, rivers and floors; Charon's boat is a floor that moves
+class UnderCollider extends Collider {
+  constructor(uw) {
+    super(null); this.uw = uw;
+    const { floors, walls, cyls } = uw.colliders;
+    for (const f of floors) { if (f.box) this.box(...f.box, f.top - 3, f.top); else this.cyl(f.x, f.z, f.r, f.top - 3, f.top, true, 'stone', f.r); }
+    for (const w of walls) this.box(...w);
+    for (const [x, z, r, lo, hi] of cyls) this.cyl(x, z, r, lo, hi);
+  }
+  terrain(x, z) { return this.uw.height(x, z); }
+  slope(x, z) { const e = 0.6, h = this.uw.height; return Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e); }
+  inLake() { return false; }
+  deep(x, z, g) { return this.uw.deep(x, z, g); }
+  terrainSurface(x, z) { return this.uw.surface(x, z); }
+  ground(x, z, y) {
+    const r = super.ground(x, z, y), b = this.uw.boatFloor(x, z);
+    return b !== null && b <= y + STEP && b > r.h ? { h: b, surface: 'stone' } : r;
   }
 }
 
@@ -160,6 +186,17 @@ function buildColliders(col, ctx) {
     for (const w of R.walls) col.box(...w);
     for (const [x, z, r, lo, hi] of R.cyls) col.cyl(x, z, r, lo, hi);
     for (const [x, z, r, top] of R.rocks) col.cyl(x, z, r, top - 2, top, true, 'stone');
+  }
+  // the cave to the Underworld: its stair is a hole in the hill; the doorway and the dromos walls
+  const cv = ctx.cave;
+  if (cv) {
+    col.holes.push({ x0: cv.x0 - 9, x1: cv.x1, z0: cv.z - cv.hw, z1: cv.z + cv.hw, h: (x) => cv.floor(x) });
+    // trees and boulders on the hill above must not reach down into the tunnel
+    const X0 = cv.x0 - 9, X1 = cv.x1 - 0.5, Z0 = cv.z - cv.hw - 0.6, Z1 = cv.z + cv.hw + 0.6;
+    for (const [k, a] of col.grid) col.grid.set(k, a.filter((o) => o.t === 0
+      ? !(o.x1 > X0 && o.x0 < X1 && o.z1 > Z0 && o.z0 < Z1)
+      : !(o.x + o.r > X0 && o.x - o.r < X1 && o.z + o.r > Z0 && o.z - o.r < Z1)));
+    for (const w of cv.walls) col.box(...w);
   }
 }
 
@@ -288,16 +325,19 @@ async function init() {
   const waterfall = createWaterfall(td, ctx); fxScene.add(waterfall);
   Object.assign(ctx, { temple, brazier, lake, waterfall, terrain, sun, sky });
 
-  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84], ['./waterfall.js', '天の滝を落としています…', 0.88], ['./snowfields.js', '残雪を置いています…', 0.9], ['./pantheon.js', '神々の祠を祀っています…', 0.92]];
+  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84], ['./waterfall.js', '天の滝を落としています…', 0.88], ['./snowfields.js', '残雪を置いています…', 0.9], ['./pantheon.js', '神々の祠を祀っています…', 0.92], ['./underworld.js', '冥界への道を拓いています…', 0.95]];
   for (const [mod, msg, p] of stages) { status(msg, p); await tick(); const m = await import(mod); if (m.setup) await m.setup(ctx); }
 
-  const col = new Collider(td); buildColliders(col, ctx);
+  const colO = new Collider(td); buildColliders(colO, ctx);
+  let col = colO;
+  const uw = ctx.underworld, colU = uw ? new UnderCollider(uw) : null;
   const minimap = createMinimap(td, ctx); ctx.minimap = minimap;
+  if (uw) minimap.addRealm('under', uw.mapBase());
 
   // every material uniform that depends on the drawing-buffer size
   const resUniforms = [];
   const scanRes = (root) => root.traverse((o) => { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m?.uniforms?.res?.value?.isVector2) resUniforms.push(m.uniforms.res); });
-  scanRes(scene); scanRes(fxScene);
+  scanRes(scene); scanRes(fxScene); if (uw) { scanRes(uw.scene); scanRes(uw.fx); }
   const resize = () => {
     [W, H] = target(); [DW, DH] = display();
     renderer.setSize(DW, DH, false); post.setSize(W, H);
@@ -311,13 +351,39 @@ async function init() {
 
   // ---------------- player
   const pl = { p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: SPAWN.yaw, pitch: SPAWN.pitch, onGround: false, fly: false, bob: 0, lastStep: 0, fallStart: 0, surface: 'grass', fov: 72 };
+  // ---------------- realms: the island and the Underworld
+  let realm = 'over', transit = false;
+  const fogSave = { a: fogUniforms.fogA.value, b: fogUniforms.fogB.value };
+  const setRealm = (r) => {
+    if (!uw) return;
+    realm = r; col = r === 'under' ? colU : colO;
+    if (r === 'under') { fogUniforms.fogA.value = uw.fog.a; fogUniforms.fogB.value = 0; post.compMat.uniforms.uwFog.value.set(uw.fog.col.x, uw.fog.col.y, uw.fog.col.z, 1); }
+    else { fogUniforms.fogA.value = fogSave.a; fogUniforms.fogB.value = fogSave.b; post.compMat.uniforms.uwFog.value.w = 0; }
+    minimap.setRealm(r); audio?.setRealm(r); post.resetHistory();
+    document.body.classList.toggle('under', r === 'under');
+  };
   const respawn = () => {
+    if (realm !== 'over') setRealm('over');
     pl.p.set(SPAWN.x, 0, SPAWN.z); pl.p.y = col.ground(pl.p.x, pl.p.z, 1e4).h; pl.v.set(0, 0, 0);
     pl.yaw = SPAWN.yaw; pl.pitch = SPAWN.pitch; pl.onGround = true; pl.fallStart = pl.p.y;
     post.resetHistory();   // a teleport: no history to blend or blur from
   };
   respawn();
-  const audio = new WalkAudio(); audio.firePos = brazier.userData.firePos;
+  var audio = new WalkAudio(); audio.firePos = brazier.userData.firePos;
+  // go down to the Underworld or back up: fade to black, move, fade in
+  const travel = (r, at, yaw, msg) => {
+    if (transit || !uw) return; transit = true;
+    const f = $('fade'); f.classList.add('dark'); f.style.opacity = 1;
+    hud(r === 'under' ? '冥界へ降りていく…' : '光のほうへ登っていく…', 2);
+    setTimeout(() => {
+      setRealm(r);
+      pl.fly = false; document.body.classList.remove('flying'); $('bFly')?.classList.remove('on');
+      pl.p.set(at.x, 0, at.z); pl.p.y = col.ground(at.x, at.z, 1e4).h; pl.v.set(0, 0, 0);
+      pl.yaw = yaw; pl.pitch = 0; pl.onGround = true; pl.fallStart = pl.p.y;
+      post.resetHistory();
+      setTimeout(() => { f.style.opacity = 0; hud(msg, 5); setTimeout(() => { f.classList.remove('dark'); transit = false; }, 1500); }, 250);
+    }, 1300);
+  };
   let flyHint = false;
   const setFly = (on) => {
     pl.fly = on; document.body.classList.toggle('flying', on); $('bFly')?.classList.toggle('on', on);
@@ -330,6 +396,8 @@ async function init() {
   let hudT = 0; const hud = (html, sec = 4) => { const h = $('hud'); h.innerHTML = html; h.classList.add('show'); hudT = sec; };
   let placeName = '', placeT = 0;
   const places = (p) => {
+    if (realm === 'under') return uw.places(p);
+    if (ctx.cave && Math.hypot(p.x - (ctx.cave.x1 + 6), p.z - ctx.cave.z) < 14 || ctx.cave?.inTunnel(p.x, p.z)) return '冥界の入口';
     const inCella = p.x > TEMPLE.x + TD.cella.x0 && p.x < TEMPLE.x + TD.cella.x1 && Math.abs(p.z - TEMPLE.z) < TD.cella.z;
     if (inCella) return '聖　域';
     if (Math.abs(p.x - TEMPLE.x) < TD.L / 2 + 3 && Math.abs(p.z - TEMPLE.z) < TD.Wd / 2 + 3) return 'ゼウスの神殿';
@@ -351,6 +419,7 @@ async function init() {
 
   // ---------------- simulation step
   const fwd = new THREE.Vector3(), right = new THREE.Vector3(), tmp = new THREE.Vector3();
+  let deepHit = false, deepHintT = 0;
   function simulate(dt, t) {
     readInput();
     const sens = IS_TOUCH ? 0.0016 : 0.0022;
@@ -368,9 +437,9 @@ async function init() {
       pl.p.addScaledVector(pl.v, dt);
       const g = col.ground(pl.p.x, pl.p.z, pl.p.y).h;
       if (pl.p.y < g + 1.0) { pl.p.y = g + 1.0; pl.v.y = Math.max(0, pl.v.y); }
-      pl.p.y = Math.min(pl.p.y, 3200);
+      pl.p.y = Math.min(pl.p.y, realm === 'under' ? uw.ceiling(pl.p.x, pl.p.z) : 3200);
       col.push(pl.p, pl.p.y, EYE + 0.2);
-      if (Math.abs(pl.p.x) > BOUNDS || Math.abs(pl.p.z) > BOUNDS) { pl.p.x = old.x; pl.p.z = old.z; }
+      if (realm === 'under' ? !uw.bound(pl.p.x, pl.p.z) : Math.abs(pl.p.x) > BOUNDS || Math.abs(pl.p.z) > BOUNDS) { pl.p.x = old.x; pl.p.z = old.z; }
       input.jump = false;
       return;
     }
@@ -392,7 +461,7 @@ async function init() {
       const g = col.ground(nx, nz, oy).h;
       if (g > oy + STEP) return false;                                       // a ledge / cliff above us
       if (pl.onGround && g > curG + 0.02 && col.slope(nx, nz) > 1.05 && (!col.near(nx, nz, 0.3).size)) return false;   // > ~46°: slip
-      if (col.inLake(nx, nz) && col.terrain(nx, nz) < LAKE.y - 1.05) return false;   // too deep to wade
+      if (col.deep(nx, nz, g)) { deepHit = true; return false; }   // too deep to wade (piers, islets and boats are fine)
       return true;
     };
     let nx = ox + pl.v.x * dt, nz = oz + pl.v.z * dt;
@@ -401,7 +470,7 @@ async function init() {
     }
     pl.p.x = nx; pl.p.z = nz;
     if (col.push(pl.p, oy, EYE + 0.15)) { if (!tryMove(pl.p.x, pl.p.z)) { pl.p.x = ox; pl.p.z = oz; } }
-    if (Math.abs(pl.p.x) > BOUNDS || Math.abs(pl.p.z) > BOUNDS) { pl.p.x = ox; pl.p.z = oz; }
+    if (realm === 'under' ? !uw.bound(pl.p.x, pl.p.z) : Math.abs(pl.p.x) > BOUNDS || Math.abs(pl.p.z) > BOUNDS) { pl.p.x = ox; pl.p.z = oz; }
 
     pl.p.y += pl.v.y * dt;
     const gr = col.ground(pl.p.x, pl.p.z, Math.max(oy, pl.p.y));
@@ -431,13 +500,14 @@ async function init() {
   let prevVP = null, prevT = null;
   function renderWorld(t, tl) {
     frame++;
+    const under = realm === 'under';
     // temporal AA: remember the un-jittered view-projection, then shift the projection by a sub-pixel offset
     const curVP = vpOf(camera);
     const jx = halton((frame % 8) + 1, 2) - 0.5, jy = halton((frame % 8) + 1, 3) - 0.5;
     camera.projectionMatrix.elements[8] += jx * 2 / W; camera.projectionMatrix.elements[9] += jy * 2 / H;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     const dtFrame = prevT === null ? 0 : t - prevT; prevT = t;
-    for (const e of EXTRAS) e.update?.(t, ctx, tl);
+    if (!under) for (const e of EXTRAS) e.update?.(t, ctx, tl);
     lake.mat.uniforms.time.value = t; waterfall.material.uniforms.time.value = t;
     temple.userData.innerShade.uniforms.time.value = t;
     brazier.userData.coal.material.uniforms.time.value = t;
@@ -451,6 +521,17 @@ async function init() {
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 600);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
 
+    if (under) {
+      // the Underworld: no sun, no sky, no clouds; dark air (compMat's uwFog) and its own lights
+      renderer.setRenderTarget(post.rtScene); renderer.setClearColor(0x000000, 1); renderer.clear();
+      renderer.render(uw.scene, camera);
+      post.updateCamera(camera);
+      renderer.setRenderTarget(post.rtShaft); renderer.setClearColor(0xffffff, 1); renderer.clear();
+      renderer.setRenderTarget(post.rtVol); renderer.setClearColor(0x000000, 1); renderer.clear();
+      post.compMat.uniforms.flash.value = 0;
+      post.pass(post.compMat, post.rtComp);
+      renderer.setRenderTarget(post.rtComp); renderer.autoClear = false; renderer.render(uw.fx, camera); renderer.autoClear = true;
+    } else {
     if (ctx.nearGrass.update) { const agl = camera.position.y - td.height(camera.position.x, camera.position.z); ctx.nearGrass.update(camera.position.x, camera.position.z, agl < 45); }
     lake.renderReflection(renderer, scene, camera, [lake.mesh]);
     renderer.setRenderTarget(post.rtScene); renderer.setClearColor(0x000000, 1); renderer.clear();
@@ -466,6 +547,7 @@ async function init() {
     post.compMat.uniforms.flash.value = (tl.flash || 0) * 0.15;
     post.pass(post.compMat, post.rtComp);
     renderer.setRenderTarget(post.rtComp); renderer.autoClear = false; renderer.render(fxScene, camera); renderer.autoClear = true;
+    }
     if (!post.histValid) prevVP = null;
     const resolved = post.runTAA(prevVP || curVP);
     const bloomTex = post.runBloom(resolved);
@@ -480,7 +562,7 @@ async function init() {
     const sp = camera.position.clone().addScaledVector(sunDir, 10000).project(camera);
     fu.sunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
     let vis = 0;
-    if (fw.dot(sunDir) > 0 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3) {
+    if (!under && fw.dot(sunDir) > 0 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3) {
       vis = td.shadowReq(camera.position.x, camera.position.z, 2.0) < camera.position.y - 2 ? 1 : 0;
       vis *= Math.max(0, 1 - Math.max(Math.abs(sp.x), Math.abs(sp.y)) / 1.3);
     }
@@ -506,6 +588,11 @@ async function init() {
   for (const [x, z, yaw, pitch] of warm) {
     pl.p.set(x, col.ground(x, z, 1e4).h, z); pl.yaw = yaw; pl.pitch = pitch; fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(Math.cos(yaw), 0, -Math.sin(yaw));
     placeCamera(1); renderWorld(0, { exposure: 0.55, flash: 0, bolt: [0, 0, 0] }); await tick();
+  }
+  if (uw) {   // compile the Underworld's shaders too
+    setRealm('under');
+    for (const [x, z, yaw] of [[uw.arrive.x, uw.arrive.z, uw.arrive.yaw], [0, 120, Math.PI]]) { pl.p.set(x, col.ground(x, z, 1e4).h, z); pl.yaw = yaw; pl.pitch = 0; placeCamera(1); renderWorld(0, { exposure: uw.exposure, flash: 0, bolt: [0, 0, 0] }); await tick(); }
+    setRealm('over');
   }
   respawn(); placeCamera(1);
   renderWorld(0, { exposure: 0.55, flash: 0, bolt: [0, 0, 0] });
@@ -540,12 +627,18 @@ async function init() {
     if (!running) return;
     requestAnimationFrame(loop);
     let dt = Math.min(0.1, (now - last) / 1000); last = now;
+    // the Underworld's ferry carries whoever stands on it; Cerberus watches
+    if (realm === 'under') { const m = uw.update(dt, simT, pl); if (m) hud(m, 4); }
     // fixed-step physics for stable collisions
     acc += dt; const h = 1 / 120; let n = 0;
     while (acc >= h && n < 12) { simulate(h, simT); simT += h; acc -= h; n++; }
     if (n === 12) acc = 0;
     // fell into the cloud sea: white-out and return to the summit
-    if (pl.p.y < CLOUD.top + 15) { $('fade').style.opacity = 1; setTimeout(() => { pl.fly = false; document.body.classList.remove('flying'); respawn(); $('fade').style.opacity = 0; hud('雲海に落ちて、山頂に戻されました', 3); }, 650); pl.p.y = CLOUD.top + 200; pl.v.set(0, 0, 0); pl.fly = true; }
+    if (realm === 'under' && pl.p.y < -40) { pl.p.set(uw.arrive.x, colU.ground(uw.arrive.x, uw.arrive.z, 1e4).h, uw.arrive.z); pl.v.set(0, 0, 0); }
+    if (!transit && realm === 'over' && ctx.cave?.inTunnel(pl.p.x, pl.p.z) && pl.p.x < ctx.cave.x0) travel('under', uw.arrive, uw.arrive.yaw, '冥界　—　ハデスの国へようこそ');
+    if (!transit && realm === 'under' && uw.inReturn(pl.p)) travel('over', { x: ctx.cave.x0 + 7, z: ctx.cave.z }, -Math.PI / 2, '地上へ戻ってきた');
+    if (deepHit) { deepHit = false; if (realm === 'under' && simT > deepHintT) { const w = uw.why(pl.p.x - Math.sin(pl.yaw) * 3, pl.p.z - Math.cos(pl.yaw) * 3); if (w) { hud(w, 3); deepHintT = simT + 6; } } }
+    if (realm === 'over' && pl.p.y < CLOUD.top + 15) { $('fade').style.opacity = 1; setTimeout(() => { pl.fly = false; document.body.classList.remove('flying'); respawn(); $('fade').style.opacity = 0; hud('雲海に落ちて、山頂に戻されました', 3); }, 650); pl.p.y = CLOUD.top + 200; pl.v.set(0, 0, 0); pl.fly = true; }
 
     // lightning
     let flash = 0, flashPos = null; const bolt = [0, 0, 0];
@@ -554,14 +647,14 @@ async function init() {
     // eye adaptation: brighter under the colonnade, more inside the sanctum
     const P = pl.p, inPeri = Math.abs(P.x - TEMPLE.x) < TD.L / 2 && Math.abs(P.z - TEMPLE.z) < TD.Wd / 2 && P.y > TD.y0 - 0.4;
     const inCella = inPeri && P.x > TEMPLE.x + TD.cella.x0 && P.x < TEMPLE.x + TD.cella.x1 && Math.abs(P.z - TEMPLE.z) < TD.cella.z;
-    const target = 0.55 + (inPeri ? 0.2 : 0) + (inCella ? 0.35 : 0);
+    const target = realm === 'under' ? uw.exposure : 0.55 + (inPeri ? 0.2 : 0) + (inCella ? 0.35 : 0) + (ctx.cave?.inTunnel(P.x, P.z) ? 0.5 : 0);
     exposure += (target - exposure) * (1 - Math.exp(-dt * 1.6));
 
     placeCamera(dt);
     renderWorld(simT, { exposure, flash, flashPos, bolt });
 
     const cf = camera.getWorldDirection(new THREE.Vector3()), cu = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    audio.update(dt, simT, camera, { fwd: cf, up: cu, speed: pl.v.length(), ground: col.terrain(P.x, P.z), indoor: inCella, eagles: ctx.eagles });
+    audio.update(dt, simT, camera, { fwd: cf, up: cu, speed: pl.v.length(), ground: col.terrain(P.x, P.z), indoor: inCella || !!ctx.cave?.inTunnel(P.x, P.z), eagles: ctx.eagles, under: realm === 'under' ? uw.audioPoints(P) : null });
 
     // HUD timers, place names
     if (hudT > 0 && (hudT -= dt) <= 0) $('hud').classList.remove('show');
@@ -585,7 +678,7 @@ async function init() {
   }
 
   // test hook (headless checks): place the viewer and render one frame
-  window.__walk = { ctx, pl, col, simulate: (s, n = 120) => { for (let i = 0; i < n; i++) simulate(1 / 120, s); }, input, keys, render: (t = 1, ex) => { placeCamera(1); renderWorld(t, { exposure: ex ?? exposure, flash: 0, bolt: [0, 0, 0] }); }, setFly, respawn, td };
+  window.__walk = { ctx, pl, get col() { return col; }, setRealm, travel, get realm() { return realm; }, simulate: (s, n = 120) => { for (let i = 0; i < n; i++) simulate(1 / 120, s); }, input, keys, render: (t = 1, ex) => { placeCamera(1); renderWorld(t, { exposure: ex ?? exposure, flash: 0, bolt: [0, 0, 0] }); }, setFly, respawn, td };
   $('overlay').querySelector('.card').classList.add('ready');
   status('', 1);
   window.READY = true;

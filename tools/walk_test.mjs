@@ -74,6 +74,26 @@ await hold(['KeyW'], 6, { pos: [272, 0, 100], pl: { yaw: 0, pitch: 0 } });
 s = await state(); check('shore walk stays out of deep water', true, JSON.stringify(s));
 await hold([], 0.1, { pl: { yaw: Math.PI * 0.95, pitch: -0.05 } });
 await shot('04_lake');
+// 6b. the cave to the Underworld: the stair down the tunnel is walkable all the way to the threshold
+{
+  const cv = await page.evaluate(() => { const c = window.__walk.ctx.cave; return { x1: c.x1, x0: c.x0, z: c.z, y1: c.y1 }; });
+  await hold(['KeyW', 'ShiftLeft'], 9, { pos: [cv.x1 + 4, 0, cv.z + 0.3], pl: { yaw: Math.PI / 2, pitch: 0 } });
+  s = await state(); check('walks down the cave stair to the Underworld threshold', s.x < cv.x0 && s.y < cv.y1 - 8 && Math.abs(s.z - cv.z) < 2.4, JSON.stringify(s));
+  // 6c. in the Underworld: arrival, the road to the Styx and the jetty
+  await page.evaluate(() => { const W = window.__walk; W.setRealm('under'); });
+  await hold(['KeyW', 'ShiftLeft'], 7, { pos: [0, 0, -150], pl: { yaw: Math.PI, pitch: 0 } });
+  s = await state(); check('Underworld: walks down from the arrival stair along the road', s.z > -135 && s.ground, JSON.stringify(s));
+  await hold(['KeyW', 'ShiftLeft'], 8, { pos: [0, 0, -110], pl: { yaw: Math.PI, pitch: 0 } });
+  s = await state(); check('Underworld: walks along the jetty onto Charon\'s boat and no further', s.z > -86.5 && s.z < -76.5 && s.y < -0.2, JSON.stringify(s));
+  await hold([], 0.1, { pl: { yaw: Math.PI, pitch: 0.05 } });
+  await shot('07_styx');
+  // the ferry: standing aboard, Charon pushes off and carries the player across (ferry runs per frame)
+  await page.evaluate(() => { const W = window.__walk, U = W.ctx.underworld; for (let i = 0; i < 20 * 60; i++) { const t = i / 60; U.update(1 / 60, t, W.pl); W.simulate(t, 2); } });
+  s = await state(); check('Underworld: the ferry crosses the Styx', s.z > -62 && s.z < -50, JSON.stringify(s));
+  await hold(['KeyW', 'ShiftLeft'], 14);
+  s = await state(); check('Underworld: walks off the boat, through the gate past Cerberus', s.z > -2, JSON.stringify(s));
+  await page.evaluate(() => { const W = window.__walk; W.setRealm('over'); });
+}
 // 7. fly mode overview
 await page.evaluate(() => { const W = window.__walk; W.setFly(true); W.pl.p.set(150, 1640, 160); W.pl.yaw = -2.6; W.pl.pitch = -0.32; });
 await hold(['KeyW'], 1.0);

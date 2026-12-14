@@ -81,6 +81,7 @@ export class Post {
     this.compMat = fsMat(DEPTH_GLSL + FOG_GLSL + `
       uniform sampler2D tScene; uniform sampler2D tVol; uniform sampler2D tShaft; uniform sampler2D tSky;
       uniform float debugVol; uniform vec2 volSize; uniform vec3 sunDir; uniform vec3 sunCol; uniform float shaftStr; uniform float flash; varying vec2 vUv;
+      uniform vec4 uwFog;   // w = 1: a sunless realm (walk mode's Underworld): plain dark air of this colour
       float linZ(float d){ return -viewPosFromDepth(vUv, d).z; }
       void main(){
         vec3 col = texture2D(tScene, vUv).rgb;
@@ -98,11 +99,13 @@ export class Post {
           vec3 sunGlow = sunCol * (0.04/pow(1.0001 + 0.64 - 1.6*cs, 1.5)) * 0.35;
           vec3 inscat = hz*0.85 + sunGlow * mix(0.08, 1.0, sh);
           inscat *= mix(0.55, 1.0, sh);
+          if (uwFog.w > 0.5) inscat = uwFog.rgb;
           col = col*T + inscat*(1.0-T);
         } else {
           // god rays over the sky: darken sky glow where peaks shadow the haze between us and the horizon
           float k = smoothstep(0.75, 1.0, cs);
           col *= mix(1.0, mix(0.55, 1.0, sh), shaftStr*k*0.8 + 0.15*shaftStr);
+          if (uwFog.w > 0.5) col = uwFog.rgb;
         }
         col += flash*vec3(0.06,0.065,0.08);
         // clouds / volumetrics, depth-aware upsample from half resolution
@@ -119,7 +122,7 @@ export class Post {
         if (debugVol > 0.5) col = vec3(1.0-vol.a)*4.0 + vec3(0.,0.,vol.a*0.3);
         gl_FragColor = vec4(col, 1.);
       }`, { ...camU, ...fogU, tScene: { value: this.rtScene.texture }, tVol: { value: this.rtVol.texture }, tShaft: { value: this.rtShaft.texture },
-      tSky: { value: ctx.skyTex }, volSize: { value: new THREE.Vector2(this.vW, this.vH) }, sunDir: { value: S }, sunCol: { value: ctx.sunCol }, shaftStr: { value: 1 }, flash: { value: 0 }, debugVol: { value: ctx.debug === 'vol' ? 1 : 0 } });
+      tSky: { value: ctx.skyTex }, volSize: { value: new THREE.Vector2(this.vW, this.vH) }, sunDir: { value: S }, sunCol: { value: ctx.sunCol }, shaftStr: { value: 1 }, flash: { value: 0 }, uwFog: { value: new THREE.Vector4(0, 0, 0, 0) }, debugVol: { value: ctx.debug === 'vol' ? 1 : 0 } });
 
     // ---- temporal anti-aliasing (interactive viewer): the camera is jittered by a sub-pixel Halton offset each
     // frame; history is reprojected through depth, fetched with Catmull-Rom and clipped to the variance box of the
