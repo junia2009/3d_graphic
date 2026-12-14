@@ -33,6 +33,7 @@ export function createLake(td, ctx) {
         vec4 ts = terrainSample(vWP.xz);
         float depth = lakeY - ts.x;
         if (depth < -0.05) discard;
+        if (vWP.x > flowTo.x - 2.0) discard; // the brink: beyond it the water is the waterfall, not a sheet over the gorge
         vec3 V = normalize(cameraPosition - vWP); float dist = length(cameraPosition - vWP);
         float e = 0.05 + dist*0.002;
         float h0 = waveH(vWP.xz), hx = waveH(vWP.xz + vec2(e,0.)), hz = waveH(vWP.xz + vec2(0.,e));

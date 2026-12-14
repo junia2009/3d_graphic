@@ -286,7 +286,7 @@ async function init() {
   const waterfall = createWaterfall(td, ctx); fxScene.add(waterfall);
   Object.assign(ctx, { temple, brazier, lake, waterfall, terrain, sun, sky });
 
-  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84]];
+  const stages = [['./vegetation.js', '糸杉とオリーブ、野の花を植えています…', 0.62], ['./ruins.js', '円形神殿と列柱廊の遺跡を据えています…', 0.68], ['./life.js', '鷲と鳩を放っています…', 0.74], ['./fx.js', '炎と大気を灯しています…', 0.8], ['./ambient.js', '蝶と光の粒を放っています…', 0.84], ['./waterfall.js', '天の滝を落としています…', 0.88]];
   for (const [mod, msg, p] of stages) { status(msg, p); await tick(); const m = await import(mod); if (m.setup) await m.setup(ctx); }
 
   const col = new Collider(td); buildColliders(col, ctx);

@@ -126,6 +126,7 @@ export async function setup(ctx) {
   const dust = new THREE.Points(pts(3500, 9), pointMat('dust', 3500, { origin: { value: new THREE.Vector3() }, camPosU, sunDirU, dustAmt }));
   const spray = new THREE.Points(pts(500, 11), pointMat('spray', 500, { origin: { value: new THREE.Vector3(OUTLET_X + 2, LAKE.y, LAKE.z) }, camPosU, sunDirU, dustAmt }));
   for (const p of [smoke, embers, dust, spray]) { p.frustumCulled = false; fxScene.add(p); }
+  ctx.fxSpray = spray;
   smoke.renderOrder = 1; fireBox.renderOrder = 2; embers.renderOrder = 3; dust.renderOrder = 4;
 
   // ---------- lightning: branched bolts as camera-facing glowing ribbons ----------
