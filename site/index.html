@@ -36,6 +36,14 @@
   .player video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
   .dl { display: flex; flex-wrap: wrap; gap: 10px 22px; justify-content: center; margin: 18px 0 0; font-size: 14px; color: var(--mute); }
 
+  .walk { display: grid; gap: 4px; text-decoration: none;
+    margin: 26px auto 0; max-width: 760px; padding: 18px 26px; border: 1px solid rgba(201,164,92,.45);
+    background: linear-gradient(90deg, rgba(201,164,92,.14), rgba(201,164,92,.03)); color: var(--ink); transition: background .2s, border-color .2s; }
+  .walk:hover { background: linear-gradient(90deg, rgba(201,164,92,.24), rgba(201,164,92,.06)); border-color: var(--gold); color: var(--ink); }
+  .walk-k { font: 600 11px/1 var(--sans); letter-spacing: .3em; color: var(--gold); text-transform: uppercase; }
+  .walk-t { font: 500 26px/1.2 var(--serif); letter-spacing: .08em; color: var(--gold2); }
+  .walk-t::after { content: "  →"; color: var(--gold); }
+  .walk-d { font-size: 14px; color: var(--mute); }
   section { padding: 64px 0 0; }
   h2 { font: 500 30px/1.2 var(--serif); letter-spacing: .06em; margin: 0 0 6px; color: var(--ink); }
   h2 + .lead { color: var(--mute); margin: 0 0 26px; }
@@ -93,6 +101,11 @@
       お使いのブラウザは動画の再生に対応していません。
     </video>
   </div>
+  <a class="walk" href="walk/">
+    <span class="walk-k">Interactive</span>
+    <span class="walk-t">山頂を歩いてみる</span>
+    <span class="walk-d">この映像の世界をブラウザでリアルタイムに散策できます。神殿の中へ、湖のほとりへ、雲海の上へ。</span>
+  </a>
   <p class="dl">
     <a href="media/OLYMPUS_1080p.mp4" download>1080p をダウンロード（43MB）</a>
     <a href="media/OLYMPUS_720p.mp4" download>スマートフォン用 720p（10MB）</a>
@@ -133,6 +146,7 @@
       <div><h3>水</h3><p>湖は平面反射・屈折・深さによる吸収・コースティクス・太陽のきらめきをシェーダーで計算。滝は崖の形に沿うリボンに、編み込まれた水流を描いています。</p></div>
       <div><h3>神殿</h3><p>エンタシスと縦溝を持つ 13×6 本の円柱、トリグリフとメトープ、格天井、破風、アクロテリオン。大理石の石目・汚れ・苔・彩色の名残までプロシージャルに表現。</p></div>
       <div><h3>生命と効果</h3><p>翼を羽ばたかせる鷲と鳩の群れ、風に揺れる 5 万株の草と糸杉。聖火台の炎はボリュームのレイマーチで描き、火の粉・煙・塵・水しぶき・稲妻を重ねています。</p></div>
+      <div><h3>散策モード</h3><p>同じ地形・神殿・大気・水のシェーダーを、そのままリアルタイムで描画。侵食や影の重い計算は事前に済ませて配信し、一人称の歩行と飛行、当たり判定、プレイヤーの周りを追う草原、空間オーディオを加えています。</p></div>
       <div><h3>音</h3><p>Python で全音を合成。竪琴（Karplus-Strong）、合唱、弦、金管、ティンパニの音楽に、風・滝・炎・雷・鷲の声を重ね、カメラの位置に合わせて定位と距離感を変えています。</p></div>
     </div>
   </section>

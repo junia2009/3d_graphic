@@ -9,3 +9,4 @@ web/assets/terrain.bin.gz
 out/walk_audio/
 __pycache__/
 out/walk_tests/
+_site/
