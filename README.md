@@ -4,6 +4,8 @@
 地形・雲海・神殿・植物・水・炎・鳥・光・カメラワーク・音楽・効果音を、**外部素材なし**ですべてプログラムで生成しています
 （画像・動画・3Dモデル・音源・生成AIは不使用。タイトル文字のみOS標準フォントを使用）。
 
+**公開ページ：** https://junia2009.github.io/3d_graphic/ （`main` への push で GitHub Actions が自動デプロイ。ページのソースは `site/index.html`、ワークフローは `.github/workflows/pages.yml`）
+
 ## 映像構成
 
 | 時間 | 内容 |
