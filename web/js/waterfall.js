@@ -12,7 +12,7 @@ import { MAPS_GLSL, mapUniforms } from './terrain.js';
 import { mulberry32, snoise } from './noise.js';
 import { LAKE, OUTLET_X } from './world.js';
 
-const G = 9.81, VT = 26;
+const G = 9.81, VT = 17; // a thin fall breaks into clumps and drops: low terminal speed
 const fallY = (t) => (VT * VT / G) * Math.log(Math.cosh(G * t / VT));
 const fallV = (t) => VT * Math.tanh(G * t / VT);
 
@@ -43,22 +43,22 @@ export async function setup(ctx) {
   const TOP = LAKE.y + 0.04, DRAW = 0.55; // lake level and the draw-down at the brink
 
   // ---------- where the water leaves the rock ----------
-  const lipX = (z) => { let x = OUTLET_X - 6; while (x < OUTLET_X + 10 && H(x, z) > LAKE.y - 2.5) x += 0.2; return x - 1.2; };
+  const lipX = (z) => { let x = OUTLET_X - 6; while (x < OUTLET_X + 10 && H(x, z) > LAKE.y - 3.0) x += 0.1; return x - 0.3; };
   // half-width of the overflow (the notch), measured at the brink
   let zA = LAKE.z, zB = LAKE.z;
   for (let z = LAKE.z; z > LAKE.z - 30; z -= 0.25) { if (H(OUTLET_X - 4, z) > LAKE.y - 0.25) break; zA = z; }
   for (let z = LAKE.z; z < LAKE.z + 30; z += 0.25) { if (H(OUTLET_X - 4, z) > LAKE.y - 0.25) break; zB = z; }
-  const ZC = (zA + zB) / 2, HW = Math.max(5, Math.min(11, (zB - zA) / 2 - 0.5));
+  const ZC = (zA + zB) / 2, HW = Math.max(2.2, Math.min(3.2, (zB - zA) / 2 - 0.3));
 
   // a point of the flow: column u ∈ [-1,1], travel time t (t<0: still on the lake, approaching the brink)
   const colParams = (u, layer) => {
     const k = snoise(u * 1.7 + layer * 3.1, 0.37 + layer);
     return {
-      v0: 3.4 * (1 - 0.38 * u * u) * (1 + 0.14 * k) * (1 + 0.06 * layer),
-      zw: snoise(u * 2.3 + 9.1, layer * 1.3) * 0.8, // lateral wander amplitude
+      v0: 1.7 * (1 - 0.3 * u * u) * (1 + 0.14 * k) * (1 + 0.05 * layer), // critical-depth speed over a ~0.4 m deep spillway
+      zw: snoise(u * 2.3 + 9.1, layer * 1.3) * 0.5, // lateral wander amplitude
     };
   };
-  const spread = (t) => 0.75 * t + 0.1 * t * t;
+  const spread = (t) => 0.32 * t + 0.07 * t * t;
   function flowPoint(u, t, layer, out = [0, 0, 0]) {
     const { v0, zw } = colParams(u, layer);
     const z0 = ZC + u * HW;
@@ -67,9 +67,9 @@ export async function setup(ctx) {
     if (t < 0) {
       x = lx + v0 * t * (1 + 0.18 * t); // decelerates backwards: the lake is nearly still a few metres upstream
       y = TOP - DRAW * Math.exp(1.6 * t);
-      z = ZC + u * HW * (1 - 0.06 * t);
+      z = ZC + u * HW * (1 - 0.12 * t);
     } else {
-      const out1 = (layer === 3 ? -0.45 : layer === 1 ? 0.6 + 0.18 * t : layer === 2 ? 1.2 + 0.42 * t : 0);
+      const out1 = (layer === 3 ? -0.2 : layer === 1 ? 0.25 + 0.12 * t : layer === 2 ? 0.5 + 0.3 * t : 0);
       x = lx + v0 * t + out1;
       y = TOP - DRAW - fallY(t);
       z = ZC + u * (HW + spread(t)) + zw * t * 0.6 + Math.sin(t * 1.3 + u * 5) * 0.15 * t;
@@ -95,11 +95,11 @@ export async function setup(ctx) {
   const grid = (cols, rows, idx, base) => { for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) { const a = base + j * cols + i, b = a + 1, c = a + cols, d = c + 1; idx.push(a, c, b, b, c, d); } };
 
   // curtain sheets: 0 core, 3 back (against the rock), 1 middle, 2 front veil
-  const SHEETS = [{ layer: 3, dens: 0.55, w: 1.04, seed: 0.71 }, { layer: 0, dens: 0.95, w: 1.0, seed: 0.13 }, { layer: 1, dens: 0.7, w: 0.9, seed: 0.42 }, { layer: 2, dens: 0.55, w: 0.78, seed: 0.89 }];
+  const SHEETS = [{ layer: 3, dens: 0.4, w: 1.1, seed: 0.71 }, { layer: 0, dens: 0.9, w: 1.0, seed: 0.13 }, { layer: 1, dens: 0.5, w: 1.2, seed: 0.42 }, { layer: 2, dens: 0.38, w: 1.5, seed: 0.89 }];
   let impactPts = [];
   {
     const pos = [], w = [], k = [], idx = [];
-    const COLS = 44, ROWS = 170, T0 = -2.2;
+    const COLS = 24, ROWS = 170, T0 = -3.0;
     for (const S of SHEETS) {
       const base = pos.length / 3;
       const tEnd = [];
@@ -130,17 +130,17 @@ export async function setup(ctx) {
   {
     const pos = [], w = [], k = [], idx = [];
     const SEG = 8, ROWS = 110;
-    for (let jn = 0; jn < 11; jn++) {
+    for (let jn = 0; jn < 6; jn++) {
       const side = jn % 2 ? 1 : -1;
-      const u = side * (0.35 + rnd() * 0.85) * (jn < 3 ? 0.4 : 1);
+      const u = side * (0.5 + rnd() * 0.9);
       const layer = 4 + jn, t0 = 0.25 + rnd() * 1.2;
-      const r0 = 0.22 + rnd() * 0.45, kick = 0.5 + rnd() * 1.6, seed = rnd();
+      const r0 = 0.1 + rnd() * 0.18, kick = 0.3 + rnd() * 0.9, seed = rnd();
       const te = impactT(u, 0) + 0.2;
       const base = pos.length / 3;
       for (let j = 0; j < ROWS; j++) {
         const s = j / (ROWS - 1), t = t0 + (te - t0) * Math.pow(s, 1.25);
         const p = flowPoint(u, t, 0);
-        const dt = t - t0; p[0] += kick * dt * 0.5 + 0.4; p[2] += side * dt * (0.25 + 0.4 * seed);
+        const dt = t - t0; p[0] += kick * dt * 0.5 + 0.4; p[2] += side * dt * (0.15 + 0.25 * seed);
         const r = r0 * (0.4 + 0.6 * Math.min(1, dt * 2)) * (1 + 0.18 * dt);
         for (let i = 0; i < SEG; i++) {
           const a = i / (SEG - 1) * Math.PI * 2;
@@ -154,6 +154,7 @@ export async function setup(ctx) {
     geos.push({ g: build(pos, w, k, idx), order: 3 });
   }
 
+  { const lo = Math.min(...impactPts.map((p) => p[1])); impactPts = impactPts.filter((p) => p[1] < lo + 12); }
   // wet rock film behind the curtain: dark sheen and trickling glints
   {
     const pos = [], w = [], k = [], idx = [];
@@ -163,10 +164,10 @@ export async function setup(ctx) {
       const y = LAKE.y - 0.6 - (LAKE.y - 0.6 - yb) * (j / (ROWS - 1));
       for (let i = 0; i < COLS; i++) {
         const uu = i / (COLS - 1) * 2 - 1, f = (LAKE.y - y) / 100;
-        const z = ZC + uu * (HW + 4 + f * 14);
+        const z = ZC + uu * (HW + 0.8 + f * 5);
         let x = OUTLET_X - 6; while (x < OUTLET_X + 40 && H(x, z) > y) x += 0.2;
-        pos.push(x + 0.45, y, z);
-        w.push(-y / 3, uu * (HW + 4 + f * 14), 0.5, 1 - Math.abs(uu));
+        pos.push(x + 0.3, y, z);
+        w.push(-y / 3, uu * (HW + 0.8 + f * 5), 0.5, 1 - Math.abs(uu));
         k.push(1, 3, 0.5, 0);
       }
     }
@@ -187,13 +188,13 @@ export async function setup(ctx) {
       x += dx * 0.5; z += dz * 0.5; s += 0.5;
     }
     // smooth the course so the ribbon does not kink
-    for (let it = 0; it < 6; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
+    for (let it = 0; it < 14; it++) for (let i = 1; i < path.length - 1; i++) { path[i].x = (path[i - 1].x + 2 * path[i].x + path[i + 1].x) / 4; path[i].z = (path[i - 1].z + 2 * path[i].z + path[i + 1].z) / 4; }
     const pos = [], w = [], k = [], idx = [];
     const COLS = 16, tImp = impactT(0, 0);
     for (let j = 0; j < path.length; j++) {
       const P = path[j], Q = path[Math.min(path.length - 1, j + 1)], R = path[Math.max(0, j - 1)];
       let tx = Q.x - R.x, tz = Q.z - R.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      const width = 6 * Math.exp(-P.s / 14) + 2.6 + 0.7 * snoise(P.s * 0.05, 3.3);
+      const width = 2.6 * Math.exp(-P.s / 8) + 1.5 + 0.35 * snoise(P.s * 0.05, 3.3);
       const sl = path.slice(Math.max(0, j - 6), j + 7).reduce((a, q) => a + q.slope, 0) / Math.min(13, path.length);
       for (let i = 0; i < COLS; i++) {
         const uu = i / (COLS - 1) * 2 - 1;
@@ -201,9 +202,9 @@ export async function setup(ctx) {
         // sit in the channel: never higher than the bed under the centreline
         const hc = H(P.x, P.z), hp = H(px, pz);
         // the water pools in the channel: banks that rise above it stay dry
-        const y = Math.min(hp, hc + 0.5) + 0.3;
+        const y = hp + 0.3 + 0.9 * Math.min(1, sl);
         pos.push(px, y, pz);
-        const bank = Math.max(0, Math.min(1, 1 - (hp - hc - 0.4) / 1.2)) * Math.max(0, Math.min(1, 1 - (hc - hp - 1.5) / 2.0));
+        const bank = Math.max(0, Math.min(1, 1 - (Math.abs(hp - hc) - 1.5) / 1.5));
         // speed ~ 7 m/s on the talus, slower on the floor
         w.push(tImp + P.s / (3 + 5 * Math.min(1, sl)), uu * width, 0.33, (1 - Math.abs(uu)) * bank * Math.min(1, P.s / 8));
         k.push(1, 2, Math.min(1, sl * 1.2) + Math.max(0, 1 - P.s / 18), 0);
@@ -235,7 +236,7 @@ export async function setup(ctx) {
       void main(){
         float fd = linD(gl_FragCoord.z), sd = sceneDist();
         float kind = vK.y;
-        float soft = kind > 2.5 ? clamp((sd - fd + 1.2)*1.5, 0., 1.) : clamp((sd - fd)*(kind > 1.5 ? 2.0 : 0.7), 0., 1.);
+        float soft = kind > 2.5 ? clamp((sd - fd + 0.5)*2.0, 0., 1.) : clamp((sd - fd)*(kind > 1.5 ? 0.9 : 0.7), 0., 1.);
         if (soft <= 0.) discard;
         vec3 V = normalize(vWP - camP);
         vec3 N = normalize(vN); if (dot(N, V) > 0.) N = -N;
@@ -249,13 +250,13 @@ export async function setup(ctx) {
           float glint = smoothstep(0.35, 0.7, tr);
           float fr = 0.04 + 0.96*pow(1. - abs(dot(N, -V)), 5.);
           vec3 refl = skyAt(reflect(V, N));
-          float a = 0.5*edge;
+          float a = 0.38*edge*smoothstep(0.0, 3.0, ${(LAKE.y - 1).toFixed(1)} - vWP.y);
           gl_FragColor = vec4(refl*(fr*0.8 + 0.1)*glint*edge*0.6*soft, a*soft);
           return;
         }
         float ground = step(1.5, kind);
         float aer = ground > 0.5 ? 1.0 : smoothstep(-0.4, 1.4, tt);
-        float brk = ground > 0.5 ? 0.0 : smoothstep(0.8, 5.0, tt) * vK.z;
+        float brk = ground > 0.5 ? 0.0 : smoothstep(0.5, 3.6, tt) * vK.z;
         // flow-aligned density: ropes across the curtain (~1 m), streaks along it that stretch as the water speeds up
         float big = fbm2(vec2(U*0.32 + s, T*0.9), 3);
         float mid = fbm2(vec2(U*1.1 + s*1.3, T*2.8), 3);
@@ -271,15 +272,16 @@ export async function setup(ctx) {
           // whitewater over dark running water; rapids where the bed is steep
           float rough = vK.z;
           float fw = fbm2(vec2(U*0.9 + s, T*2.2), 4)*0.8 + 0.3*fine + 0.2*rope;
-          foam = smoothstep(0.62 - 0.4*rough, 0.9 - 0.3*rough, fw) * (0.45 + 0.55*rough);
+          foam = smoothstep(0.55 - 0.25*rough, 0.85 - 0.15*rough, fw) * (0.35 + 0.5*rough);
+          edge = smoothstep(0.0, 0.45, vW.w + (mid - 0.5)*0.7); a = vK.x * edge;
           dens = 0.6 + 0.4*foam;
           a *= 0.95;
           N = normalize(N + vec3((fine - 0.5)*0.5, 0., (mid - 0.5)*0.5));
         } else {
-          float th = mix(0.12, 0.42, brk);
+          float th = mix(0.12, 0.5, brk);
           float cover = smoothstep(th, th + mix(0.28, 0.12, brk), d);
           // lower down the curtain is clumps and mist: keep a faint veil between the clumps
-          cover = max(cover, 0.12*brk*smoothstep(0.1, 0.4, d));
+          cover = max(cover, 0.22*brk*smoothstep(0.05, 0.45, d));
           a *= mix(1.0, cover, smoothstep(0.05, 0.7, tt));
           // glassy tongue over the brink: nearly opaque water that turns white as it aerates
           a = mix(0.92*edge*vK.x*smoothstep(-2.2, -1.2, tt), a, smoothstep(-0.25, 0.5, tt));
@@ -308,20 +310,20 @@ export async function setup(ctx) {
   const meshes = geos.sort((a, b) => a.order - b.order).map(({ g }, i) => { const m = new THREE.Mesh(g, waterMat); m.frustumCulled = false; m.renderOrder = 10 + i; fxScene.add(m); return m; });
 
   // ---------- mist: camera-facing puffs billowing out of the impact ----------
-  const MN = 640;
+  const MN = 520;
   const quad = new THREE.InstancedBufferGeometry();
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   quad.setIndex([0, 1, 2, 0, 2, 3]);
   const sp = new Float32Array(MN * 3), ve = new Float32Array(MN * 3), sd = new Float32Array(MN * 4);
   for (let i = 0; i < MN; i++) {
     let p;
-    if (i < MN * 0.72) p = impactPts[Math.floor(rnd() * impactPts.length)];
+    if (i < MN * 0.45) p = impactPts[Math.floor(rnd() * impactPts.length)];
     else { const t = 2.5 + rnd() * (impactT(0, 0) - 2.5); p = flowPoint((rnd() * 2 - 1) * 0.95, t, 1); }
     sp[i * 3] = p[0] + 1; sp[i * 3 + 1] = p[1] + 1; sp[i * 3 + 2] = p[2];
     const a = (rnd() - 0.5) * 2.6;
-    const spd = 3 + rnd() * 7;
-    ve[i * 3] = Math.cos(a) * spd; ve[i * 3 + 1] = 1.5 + rnd() * 5; ve[i * 3 + 2] = Math.sin(a) * spd;
-    sd[i * 4] = rnd(); sd[i * 4 + 1] = rnd(); sd[i * 4 + 2] = rnd(); sd[i * 4 + 3] = i < MN * 0.72 ? 0 : 1;
+    const spd = 1.5 + rnd() * 4;
+    ve[i * 3] = Math.cos(a) * spd; ve[i * 3 + 1] = 1 + rnd() * 3; ve[i * 3 + 2] = Math.sin(a) * spd;
+    sd[i * 4] = rnd(); sd[i * 4 + 1] = rnd(); sd[i * 4 + 2] = rnd(); sd[i * 4 + 3] = i < MN * 0.45 ? 0 : 1;
   }
   quad.setAttribute('aSpawn', new THREE.InstancedBufferAttribute(sp, 3));
   quad.setAttribute('aVel', new THREE.InstancedBufferAttribute(ve, 3));
@@ -340,7 +342,7 @@ export async function setup(ctx) {
         vec3 p = aSpawn + aVel*(1.0 - exp(-k*age))/k;
         p += vec3(0.9, 0.0, 0.25)*age + vec3(0., 1.0, 0.)*age*(0.5 + aSeed.z);          // breeze down the gorge, buoyancy
         if (aSeed.w > 0.5) p.y -= age*(3.0 + age*0.6);                                               // curtain spray sinks with the fall
-        float size = mix(2.0, 12.0, sqrt(u)) * (0.6 + 0.8*aSeed.z) * (aSeed.w > 0.5 ? 0.6 : 1.0);
+        float size = mix(1.5, 8.0, sqrt(u)) * (0.6 + 0.8*aSeed.z) * (aSeed.w > 0.5 ? 0.6 : 1.0);
         vec3 toC = normalize(camP - p);
         vec3 rt = normalize(cross(vec3(0., 1., 0.), toC)), up = cross(toC, rt);
         float rot = aSeed.x*6.28 + age*0.15*(aSeed.z - 0.5);
@@ -359,7 +361,7 @@ export async function setup(ctx) {
       void main(){
         float r = length(vQ); if (r > 1.0) discard;
         float soft = clamp((sceneDist() - vZ)*0.25, 0., 1.);
-        float n = fbm2(vQ*1.6 + vSeed*31.0 + time*0.05, 3);
+        float n = fbm2(vQ*2.3 + vSeed*31.0 + time*0.08, 4);
         float m = clamp(n*1.6 - r*r*1.1 + 0.05, 0., 1.);
         float a = vA * m*m * 0.42 * soft;
         if (a < 0.002) discard;
@@ -375,7 +377,7 @@ export async function setup(ctx) {
   const mist = new THREE.Mesh(quad, mistMat); mist.frustumCulled = false; mist.renderOrder = 30; fxScene.add(mist);
 
   // ---------- droplets flung from the curtain ----------
-  const DN = 1400;
+  const DN = 1000;
   const dg = new THREE.BufferGeometry();
   const dsp = new Float32Array(DN * 3), dve = new Float32Array(DN * 3), dsd = new Float32Array(DN * 2);
   for (let i = 0; i < DN; i++) {

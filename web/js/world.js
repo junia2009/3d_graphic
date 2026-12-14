@@ -84,8 +84,10 @@ export function terrainHeight(x, z) {
   const target = mix(shelf, Math.max(h, shelf), smoothstep(1.1, 1.45, d));
   h = mix(h, target, shelfMask);
   // outlet notch where the waterfall spills
-  const notch = smoothstep(26, 8, Math.abs(z - LAKE.z)) * smoothstep(OUTLET_X - 40, OUTLET_X - 5, x) * smoothstep(OUTLET_X + 6, OUTLET_X - 2, x);
-  h = mix(h, Math.min(h, LAKE.y - 0.6), notch);
+  // a summit lake only drains a couple of m³/s: a narrow spillway ~5 m wide and a few dm deep cut into the rim
+  const sw = Math.abs(z - LAKE.z - 1.2 * Math.sin(x * 0.15));
+  const notch = smoothstep(4.2, 1.6, sw) * smoothstep(OUTLET_X - 24, OUTLET_X - 10, x) * smoothstep(OUTLET_X + 6, OUTLET_X - 2, x);
+  h = mix(h, Math.min(h, LAKE.y - 0.4 - 0.25 * smoothstep(2.5, 0, sw)), notch);
 
   // --- summit plateau with a steep headwall ---
   const pr = Math.hypot(x - PLATEAU.x, (z - PLATEAU.z) * 1.05) + 9 * snoise(x * 0.03, z * 0.03) + 4 * snoise(x * 0.11, z * 0.11) + 1.5 * snoise(x * 0.3, z * 0.3);
