@@ -235,8 +235,8 @@ def frame(n, root):
     # the question
     if n >= SPLIT:
         t0 = SPLIT / FPS
-        center(img, sprite('天界', F_SERIF, 170, fill=GOLD, stroke=8, stroke_col=(30, 16, 4), glow=(255, 190, 90), glow_a=0.5), 330, t, t0 + 0.25, 99, pop=1.15, fade_out=0, fade_in=0.1)
-        center(img, sprite('冥界', F_SERIF, 170, fill=RED, stroke=8, stroke_col=(26, 4, 2), glow=(255, 60, 20), glow_a=0.6), 1290, t, t0 + 0.45, 99, pop=1.15, fade_out=0, fade_in=0.1)
+        center(img, sprite('天界', F_SERIF, 150, fill=GOLD, stroke=8, stroke_col=(30, 16, 4), glow=(255, 190, 90), glow_a=0.5), 330, t, t0 + 0.25, 99, pop=1.15, fade_out=0, fade_in=0.1)
+        center(img, sprite('冥界', F_SERIF, 150, fill=RED, stroke=8, stroke_col=(26, 4, 2), glow=(255, 60, 20), glow_a=0.6), 1290, t, t0 + 0.45, 99, pop=1.15, fade_out=0, fade_in=0.1)
         # the question on a dark band across the seam
         qa = ss(t0 + 0.75, t0 + 0.9, t)
         if qa > 0:
