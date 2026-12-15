@@ -242,7 +242,7 @@ def frame(n, root):
         if qa > 0:
             prof = np.clip(1 - np.abs(np.arange(H) - 960) / 120.0, 0, 1) ** 0.7
             img *= (1 - 0.62 * qa * prof)[:, None, None]
-        center(img, sprite('住むならどっち？', F_SANS, 118, fill='white', stroke=9, stroke_col=(8, 6, 6)), 955, t, t0 + 0.75, 99, pop=1.18, fade_out=0, fade_in=0.08)
+        center(img, sprite('住むならどっち？', F_SANS, 100, fill='white', stroke=9, stroke_col=(8, 6, 6)), 955, t, t0 + 0.75, 99, pop=1.18, fade_out=0, fade_in=0.08)
         center(img, sprite('コメントで「天」か「冥」の1文字でOK!', F_SANS_B, 46, fill='white', stroke=7, stroke_col=(8, 6, 6)), 1085, t, t0 + 1.6, 99, pop=1.06, fade_out=0, fade_in=0.2)
         center(img, sprite('▶ 本編90秒は関連動画から', F_SANS_B, 44, fill=(255, 236, 190), stroke=6, stroke_col=(8, 6, 6)), 560, t, 28.2, 99, pop=1.05, fade_out=0, fade_in=0.25)
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
