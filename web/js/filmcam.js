@@ -101,8 +101,6 @@ const SHOTS = [
     [90.2, [1000, 1900, 570], [-70, 1468, -70], 46],
   ] },
 ];
-// shot boundaries
-SHOTS.forEach((s, i) => { s.t0 = s.keys[0][0]; s.t1 = i < SHOTS.length - 1 ? SHOTS[i + 1].keys[0][0] : DURATION + 0.2; });
 
 function catmull(p0, p1, p2, p3, t0, t1, t2, t3, t) {
   const L = (a, b, ta, tb) => a.map((v, i) => (tb - t) / (tb - ta) * v + (t - ta) / (tb - ta) * b[i]);
@@ -119,8 +117,13 @@ function sampleKeys(K, idx, t) {
   return catmull(p0, g(k1), g(k2), p3, t0, k1[0], k2[0], t3, Math.min(Math.max(t, k1[0]), k2[0]));
 }
 
-export async function setup(ctx) {
+// The camera rig shared by the films (this one and the vertical short, shortcam.js): each shot's keys are
+// sampled densely, smoothed, kept clear of the ground and banked; apply() poses the camera with a slight
+// handheld shake.
+export function buildRig(ctx, SHOTS, DURATION) {
   const { td } = ctx, uw = ctx.underworld, cave = ctx.cave;
+  // shot boundaries
+  SHOTS.forEach((s, i) => { s.t0 = s.keys[0][0]; s.t1 = i < SHOTS.length - 1 ? SHOTS[i + 1].keys[0][0] : DURATION + 0.2; });
   const dt = 1 / 240;
   const smooth = (arr, sigma) => {
     const N = arr.length, r = Math.ceil(sigma * 3 / dt), w = []; for (let k = -r; k <= r; k++) w.push(Math.exp(-0.5 * (k * dt / sigma) ** 2));
@@ -142,7 +145,7 @@ export async function setup(ctx) {
     const N = Math.ceil((s.t1 - s.t0) / dt) + 2;
     const P = [], L = [], F = [];
     for (let i = 0; i < N; i++) { const t = s.t0 + i * dt; P.push(sampleKeys(s.keys, 1, t)); L.push(sampleKeys(s.keys, 2, t)); F.push([sampleKeys(s.keys, 3, t)[0], 0, 0]); }
-    const Ps = smooth(P, s.name === 'flight' ? 0.05 : 0.12), Ls = smooth(L, 0.16);
+    const Ps = smooth(P, s.smooth ?? (s.name === 'flight' ? 0.05 : 0.12)), Ls = smooth(L, s.smoothLook ?? 0.16);
     for (const p of Ps) { const f = floorAt(s, p); if (p[1] < f) p[1] = f; }
     const Pf = smooth(Ps, 0.03);
     const roll = new Array(N).fill(0);
@@ -159,6 +162,20 @@ export async function setup(ctx) {
   const shake = (t, amp) => [Math.sin(t * 13.1) * 0.6 + Math.sin(t * 29.7 + 1.3) * 0.3 + Math.sin(t * 5.3 + 2.1) * 0.8, Math.sin(t * 11.3 + 0.7) * 0.6 + Math.sin(t * 23.9) * 0.3 + Math.sin(t * 4.1 + 0.4) * 0.8].map((v) => v * amp);
   const pos = (t) => { const s = shotAt(t); return at(s, s.Pf, t); };
   const look = (t) => { const s = shotAt(t); return at(s, s.Ls, t); };
+  const apply = (cam, t) => {
+    const s = shotAt(t), p = at(s, s.Pf, t), l = at(s, s.Ls, t), fov = at(s, s.F, t)[0];
+    cam.position.set(p[0], p[1], p[2]); cam.up.set(0, 1, 0); cam.lookAt(l[0], l[1], l[2]);
+    const sp = new THREE.Vector3(...at(s, s.Pf, t + 0.01)).sub(new THREE.Vector3(...at(s, s.Pf, t - 0.01))).length() / 0.02;
+    const sh = shake(t, (s.realm === 'under' ? 0.0007 : 0.0012) + Math.min(sp, 150) * 0.000025);
+    cam.rotateZ(at(s, s.roll, t) + sh[0] * 0.5); cam.rotateX(sh[1]); cam.rotateY(sh[0] * 0.6);
+    cam.fov = fov; cam.updateProjectionMatrix();
+  };
+  return { shotAt, at, pos, look, apply };
+}
+
+export async function setup(ctx) {
+  const { td } = ctx, uw = ctx.underworld;
+  const { shotAt, pos, look, apply } = buildRig(ctx, SHOTS, DURATION);
 
   // ---------- timeline ----------
   const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -202,14 +219,7 @@ export async function setup(ctx) {
     shots: SHOTS,
     shot: shotAt,
     warmTimes: [0, 30, 56, 77],
-    apply(cam, t) {
-      const s = shotAt(t), p = at(s, s.Pf, t), l = at(s, s.Ls, t), fov = at(s, s.F, t)[0];
-      cam.position.set(p[0], p[1], p[2]); cam.up.set(0, 1, 0); cam.lookAt(l[0], l[1], l[2]);
-      const sp = new THREE.Vector3(...at(s, s.Pf, t + 0.01)).sub(new THREE.Vector3(...at(s, s.Pf, t - 0.01))).length() / 0.02;
-      const sh = shake(t, (s.realm === 'under' ? 0.0007 : 0.0012) + Math.min(sp, 150) * 0.000025);
-      cam.rotateZ(at(s, s.roll, t) + sh[0] * 0.5); cam.rotateX(sh[1]); cam.rotateY(sh[0] * 0.6);
-      cam.fov = fov; cam.updateProjectionMatrix();
-    },
+    apply,
     pos, look, timeline,
     exportPath() {
       const out = { fps: 24, duration: DURATION, frames: [] };

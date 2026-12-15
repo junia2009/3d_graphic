@@ -15,3 +15,9 @@ out/film/test/
 out/film/*.log
 out/film/OLYMPUS_film_1080p.mp4
 out/film/old_under/
+out/short/frames/
+out/short/qtop/
+out/short/qbot/
+out/short/comp/
+out/short/test/
+out/short/*.log

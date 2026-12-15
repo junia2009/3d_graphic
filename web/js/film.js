@@ -13,6 +13,7 @@ import { buildTemple, buildBrazier, buildSanctum } from './temple.js';
 const qs = new URLSearchParams(location.search);
 const W = +qs.get('w') || 1920, H = +qs.get('h') || 1080;
 const log = (...a) => console.log(...a);
+const SHORT = qs.get('cut') === 'short';   // the vertical short (shortcam.js; its type is set in post-production)
 const EXTRAS = [];
 window.registerExtra = (e) => EXTRAS.push(e);
 
@@ -59,7 +60,7 @@ async function init() {
   const cloudMat = createCloudMaterial({ camU: post.camU, fogU: fogUniforms, mapU: mapUniforms(td), skyTex: sky.texture, sunDir, sunCol });
   lap('post');
 
-  const S = W / 1920;
+  const S = Math.min(W, H) / 1080;
   const ctx = { W, H, sunDir, sunCol, skyTex: sky.texture, envMap, td, fogUniforms, depthU: { tDepth: post.camU.tDepth, nf: { value: new THREE.Vector2(near, far) } },
     reflFog: new THREE.Fog(new THREE.Color(0.55, 0.6, 0.68), 300, 9000), camera, scene, fxScene, renderer, post, qs,
     grassScale: +(qs.get('grass') || 1), nearGrass: { radius: 30, spacing: 0.36 / Math.min(1, Math.max(0.5, S)) } };
@@ -70,7 +71,7 @@ async function init() {
   const lake = createLake(td, ctx); scene.add(lake.mesh);
   const waterfall = createWaterfall(td, ctx); fxScene.add(waterfall);
   Object.assign(ctx, { temple, brazier, lake, waterfall, terrain, sun, sky });
-  for (const mod of ['./vegetation.js', './ruins.js', './life.js', './fx.js', './ambient.js', './waterfall.js', './snowfields.js', './pantheon.js', './underworld.js', './filmcam.js', './filmtitles.js']) {
+  for (const mod of ['./vegetation.js', './ruins.js', './life.js', './fx.js', './ambient.js', './waterfall.js', './snowfields.js', './pantheon.js', './underworld.js', ...(SHORT ? ['./shortcam.js'] : ['./filmcam.js', './filmtitles.js'])]) {
     const m = await import(mod); if (m.setup) await m.setup(ctx); lap(mod);
   }
   const uw = ctx.underworld, film = ctx.film;
