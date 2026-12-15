@@ -26,5 +26,5 @@ node tools/render.js --page film.html --q cut=short --times 0 --w 270 --h 480 --
 python3 tools/short_overlay.py $OUT
 (cd audio && nice -n 10 python3 synth_short.py ../$OUT/camera_path.json ../$OUT/audio.wav)
 ffmpeg -y -loglevel error -framerate 24 -i $OUT/comp/c_%04d.png -i $OUT/audio.wav \
-  -c:v libx264 -preset slow -crf 16 -tune film -pix_fmt yuv420p -profile:v high -level 4.2 -x264-params "keyint=48:min-keyint=24" \
+  -c:v libx264 -preset slow -crf 18 -maxrate 16M -bufsize 32M -tune film -pix_fmt yuv420p -profile:v high -level 4.2 -x264-params "keyint=48:min-keyint=24" \
   -c:a aac -b:a 256k -ar 48000 -movflags +faststart -t 31.25 $OUT/OLYMPUS_short_1080x1920.mp4

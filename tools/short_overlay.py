@@ -218,7 +218,7 @@ def frame(n, root):
     if t < 3.0:
         center(img, sprite('この世界、', F_SANS, 104, fill='white', stroke=8, stroke_col=(10, 10, 16)), 330, t, -1, 3.0, pop=1.0, fade_out=0)
         center(img, sprite('全部コード。', F_SANS, 150, fill=GOLD, stroke=10, stroke_col=(26, 14, 4), glow=(255, 170, 60), glow_a=0.55), 500, t, -1, 3.0, pop=1.0, fade_out=0)
-        center(img, sprite('画像素材ゼロ・プログラムだけで生成', F_SANS_B, 46, fill='white', stroke=6, stroke_col=(10, 10, 16)), 650, t, 0.9, 3.0, pop=1.06, fade_out=0, fade_in=0.15)
+        center(img, sprite('画像素材ゼロ・プログラムだけで生成', F_SANS, 56, fill='white', stroke=6, stroke_col=(10, 10, 16)), 650, t, 0.9, 3.0, pop=1.06, fade_out=0, fade_in=0.15)
     caption_god(img, t, 3.15, 5.35, 'ΟΛΥΜΠΟΣ', '神々の山 オリュンポス')
     caption_god(img, t, 5.55, 7.75, 'ΠΟΣΕΙΔΩΝ', '海神ポセイドンの巨像')
     caption_god(img, t, 7.95, 10.15, 'ΖΕΥΣ', '神々の王 ゼウスの神殿')
